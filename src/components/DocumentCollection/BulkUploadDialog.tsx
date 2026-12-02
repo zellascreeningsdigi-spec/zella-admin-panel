@@ -1,18 +1,58 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Upload, Download, CheckCircle, XCircle } from 'lucide-react';
 import { apiService } from '@/services/api';
 import * as XLSX from 'xlsx';
+import { BgvGroup } from '@/types/bgvGroup';
 
 interface BulkUploadDialogProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** When opened from a company's page, every row goes to that company. */
+  preselectedCustomerId?: string;
+  preselectedCompanyName?: string;
 }
 
-const BulkUploadDialog = ({ open, onClose, onSuccess }: BulkUploadDialogProps) => {
+const selectClass = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-400';
+
+const BulkUploadDialog = ({ open, onClose, onSuccess, preselectedCustomerId, preselectedCompanyName }: BulkUploadDialogProps) => {
+  // Optional company + group applied to every row. With no company chosen the
+  // sheet's own CustomerId / Company columns are used, as before.
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customerId, setCustomerId] = useState('');
+  const [groups, setGroups] = useState<BgvGroup[]>([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [bgvGroupId, setBgvGroupId] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setCustomerId(preselectedCustomerId || '');
+    setBgvGroupId('');
+    if (preselectedCustomerId) return;
+    apiService.getCustomers({ limit: 200 })
+      .then((response) => { if (response.success && response.data) setCustomers(response.data.customers || []); })
+      .catch((error) => console.error('Failed to fetch customers:', error));
+  }, [open, preselectedCustomerId]);
+
+  useEffect(() => {
+    setBgvGroupId('');
+    if (!open || !customerId) { setGroups([]); return; }
+    let cancelled = false;
+    setLoadingGroups(true);
+    apiService.getBgvGroups(customerId)
+      .then((response) => { if (!cancelled && response.success) setGroups((response.data as BgvGroup[]) || []); })
+      .catch(() => { if (!cancelled) setGroups([]); })
+      .finally(() => { if (!cancelled) setLoadingGroups(false); });
+    return () => { cancelled = true; };
+  }, [open, customerId]);
+
+  const companyName = preselectedCustomerId
+    ? (preselectedCompanyName || '')
+    : (customers.find((c) => c._id === customerId)?.companyName || '');
+
   const [uploading, setUploading] = useState(false);
   const [results, setResults] = useState<{
     created: number;
@@ -38,8 +78,9 @@ const BulkUploadDialog = ({ open, onClose, onSuccess }: BulkUploadDialogProps) =
         name: row['Name'] || row['name'] || '',
         phone: String(row['Phone'] || row['phone'] || ''),
         email: row['Email'] || row['email'] || '',
-        customerId: row['CustomerId'] || row['customerId'] || '',
-        companyName: row['Company'] || row['companyName'] || row['company'] || '',
+        customerId: customerId || row['CustomerId'] || row['customerId'] || '',
+        companyName: customerId ? companyName : (row['Company'] || row['companyName'] || row['company'] || ''),
+        bgvGroupId: customerId && bgvGroupId ? bgvGroupId : null,
       }));
 
       const response = await apiService.bulkCreateDocumentCollections(collections);
@@ -60,7 +101,7 @@ const BulkUploadDialog = ({ open, onClose, onSuccess }: BulkUploadDialogProps) =
     } finally {
       setUploading(false);
     }
-  }, [onSuccess]);
+  }, [onSuccess, customerId, companyName, bgvGroupId]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -102,6 +143,40 @@ const BulkUploadDialog = ({ open, onClose, onSuccess }: BulkUploadDialogProps) =
         </DialogHeader>
 
         <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-sm font-medium" htmlFor="bulk-company">Company</label>
+              {preselectedCustomerId ? (
+                <div className="px-3 py-2 border border-gray-200 rounded-md bg-gray-50 text-sm">{preselectedCompanyName}</div>
+              ) : (
+                <select id="bulk-company" className={selectClass} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                  <option value="">Use the sheet's Company / CustomerId columns</option>
+                  {customers.map((c) => <option key={c._id} value={c._id}>{c.companyName}</option>)}
+                </select>
+              )}
+            </div>
+            <div>
+              <label className="text-sm font-medium" htmlFor="bulk-group">BGV Group</label>
+              <select
+                id="bulk-group"
+                className={selectClass}
+                value={bgvGroupId}
+                onChange={(e) => setBgvGroupId(e.target.value)}
+                disabled={!customerId || loadingGroups}
+              >
+                <option value="">
+                  {!customerId ? 'Select a company first' : loadingGroups ? 'Loading groups...' : 'Company default form'}
+                </option>
+                {groups.map((g) => <option key={g._id} value={g._id}>{g.name}</option>)}
+              </select>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500 -mt-2">
+            {bgvGroupId
+              ? `Every candidate in this file is added to "${groups.find((g) => g._id === bgvGroupId)?.name}" and gets that group's form.`
+              : 'Optional. Pick a company and group to put every candidate in this file on that group\'s form.'}
+          </p>
+
           <div className="bg-blue-50 p-4 rounded-lg">
             <p className="text-sm text-blue-900 mb-2">
               Download the Excel template to ensure proper formatting

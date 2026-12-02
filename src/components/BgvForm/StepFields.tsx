@@ -2,7 +2,7 @@ import React from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Plus, Trash2 } from 'lucide-react';
+import { Info, Plus, Trash2 } from 'lucide-react';
 import FieldInput, { FieldError, FileUploadState } from './FieldInput';
 import {
   FormTemplate,
@@ -248,6 +248,20 @@ const StepFields: React.FC<StepFieldsProps> = (props) => {
             </div>
           </div>
         ))}
+        {field.path === 'employmentHistory' && rows.some((r) => String(r?.companyName || '').trim()) && (
+          // Candidates often add only their current job. Remind them, without
+          // blocking, once they have entered their first employer.
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 border border-amber-300 bg-amber-50 rounded-lg" role="note">
+            <p className="text-sm text-amber-900 flex items-start gap-2 flex-1">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Please make sure you have added <strong>all your previous employments</strong>, not just your current
+                or latest one. Use the <strong>{field.addLabel || 'Add Employment'}</strong> button to add each one.
+              </span>
+            </p>
+            {addButton}
+          </div>
+        )}
       </div>
     );
   };

@@ -55,6 +55,16 @@ const AddDocumentCollectionDialog = ({
   const [bgvGroups, setBgvGroups] = useState<BgvGroup[]>([]);
   const [loadingGroups, setLoadingGroups] = useState(false);
 
+  // The group the candidate is on when the dialog opens, to tell whether it changed.
+  const originalGroupId = editCollection
+    ? (typeof editCollection.bgvGroupId === 'object' && editCollection.bgvGroupId
+        ? editCollection.bgvGroupId._id
+        : (editCollection.bgvGroupId || ''))
+    : '';
+  const groupLocked = !!editCollection && (
+    editCollection.verificationStatus === 'completed' || !!(editCollection as any).submittedAt
+  );
+
   useEffect(() => {
     if (open) {
       fetchCustomers();
@@ -179,7 +189,28 @@ const AddDocumentCollectionDialog = ({
     try {
       let response;
       if (editCollection?._id) {
-        response = await apiService.updateDocumentCollection(editCollection._id, formData);
+        // The group changes through its own endpoint, which checks the group
+        // belongs to the company and protects candidates who are mid-form.
+        const { bgvGroupId, ...details } = formData;
+        response = await apiService.updateDocumentCollection(editCollection._id, details);
+        if (response.success && bgvGroupId !== originalGroupId) {
+          const moved = await apiService.changeDocumentCollectionGroup(editCollection._id, bgvGroupId || null);
+          if (!moved.success) {
+            alert(`Details saved, but the group was not changed: ${moved.message || 'unknown error'}`);
+            onSuccess();
+            return;
+          }
+          if (moved.data?.started) {
+            alert(
+              'Saved. This candidate has already started filling the form, so they keep their answers. ' +
+              (bgvGroupId
+                ? 'They now see the new group\'s form; anything newly required stays optional for them.'
+                : 'They keep the questions they already have. Use "New link" on the candidate if they should start over on the company form.')
+            );
+            onSuccess();
+            return;
+          }
+        }
       } else {
         // When a group is chosen the server resolves config from it. Otherwise
         // fall back to the company's config, as before. Resolving server-side
@@ -309,17 +340,17 @@ const AddDocumentCollectionDialog = ({
             )}
           </div>
 
-          {/* BGV group: optional. Selecting one applies that group's config to
-              this candidate's link instead of the company-wide default. */}
-          {!editCollection && (
-            <div>
+          {/* BGV group: optional. Selecting one applies that group's form to
+              this candidate's link instead of the company form. Editable until
+              the candidate submits. */}
+          <div>
               <Label htmlFor="dc-bgv-group">BGV Group</Label>
               <select
                 id="dc-bgv-group"
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-400"
                 value={formData.bgvGroupId}
                 onChange={(e) => handleInputChange('bgvGroupId', e.target.value)}
-                disabled={!formData.customerId || loadingGroups}
+                disabled={!formData.customerId || loadingGroups || groupLocked}
               >
                 <option value="">
                   {!formData.customerId
@@ -335,12 +366,15 @@ const AddDocumentCollectionDialog = ({
                 ))}
               </select>
               <p className="text-xs text-gray-500 mt-1">
-                {formData.customerId && !loadingGroups && bgvGroups.length === 0
-                  ? 'No groups defined for this company. The company default config will be used.'
-                  : 'Optional. Leave blank to use the company default config.'}
+                {groupLocked
+                  ? 'This candidate has submitted, so their group can no longer change.'
+                  : formData.customerId && !loadingGroups && bgvGroups.length === 0
+                    ? 'No groups defined for this company. The company default config will be used.'
+                    : editCollection
+                      ? 'Changing the group changes which form this candidate fills. Their link stays the same.'
+                      : 'Optional. Leave blank to use the company default config.'}
               </p>
-            </div>
-          )}
+          </div>
 
           <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>

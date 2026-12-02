@@ -47,13 +47,27 @@ interface BgvFormRunnerProps {
   onUpload: (uploadKey: string, file: File) => Promise<void>;
   onSubmit: (formData: FormValues) => Promise<SubmitResult>;
   submitLabel?: string;
+  /**
+   * 'admin': an admin correcting or completing a candidate's answers. Nothing
+   * is required, it can be saved from any step, and the candidate's own
+   * authorisation (consents and the authorisation step) is not shown.
+   */
+  mode?: 'candidate' | 'admin';
 }
 
 const BgvFormRunner: React.FC<BgvFormRunnerProps> = ({
   template, initialValues, initialUploads = {}, initialStepId, onStepChange,
-  onSaveProgress, onUpload, onSubmit, submitLabel = 'Submit BGV Form',
+  onSaveProgress, onUpload, onSubmit, submitLabel = 'Submit BGV Form', mode = 'candidate',
 }) => {
-  const steps = useMemo(() => visibleSteps(template), [template]);
+  const isAdmin = mode === 'admin';
+  const steps = useMemo(() => {
+    const all = visibleSteps(template);
+    if (!isAdmin) return all;
+    return all
+      .filter((s) => s.id !== 'loa')
+      .map((s) => ({ ...s, fields: (s.fields || []).filter((f) => f.type !== 'consent') }))
+      .filter((s) => s.type === 'documents' || (s.fields || []).length > 0);
+  }, [template, isAdmin]);
   const rootFields = useMemo(() => rootFieldList(template), [template]);
 
   const [values, setValues] = useState<FormValues>(initialValues);
@@ -202,13 +216,13 @@ const BgvFormRunner: React.FC<BgvFormRunnerProps> = ({
   };
 
   // Required consents gate Next with a hint, as the authorization step always did.
-  const pendingConsents = (step?.fields || []).some((f) =>
+  const pendingConsents = !isAdmin && (step?.fields || []).some((f) =>
     f.type === 'consent' && f.required && isFieldShown(f, values, rootFields, values, rootFields) && getPath(values, f.path) !== true
   );
 
   const handleNext = async () => {
     if (!step) return;
-    const stepErrors = collectErrors(step.id);
+    const stepErrors = isAdmin ? {} : collectErrors(step.id);
     if (Object.keys(stepErrors).length > 0) {
       showValidationErrors(stepErrors);
       return;
@@ -242,11 +256,11 @@ const BgvFormRunner: React.FC<BgvFormRunnerProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLast) return;
+    if (!isLast && !isAdmin) return;
 
     // Final check across every step — a candidate can reach Submit with an
     // earlier step still invalid (e.g. by editing after passing it).
-    const allErrors = collectErrors();
+    const allErrors = isAdmin ? {} : collectErrors();
     if (Object.keys(allErrors).length > 0) {
       showValidationErrors(allErrors);
       return;
@@ -342,7 +356,7 @@ const BgvFormRunner: React.FC<BgvFormRunnerProps> = ({
                 />
               )}
 
-              {isLast && !documentsReady && !anyUploading && (slots.length > 0 || groups.length > 0) && (
+              {!isAdmin && isLast && !documentsReady && !anyUploading && (slots.length > 0 || groups.length > 0) && (
                 <p className="text-sm text-amber-600 text-center">Please upload all required documents before submitting.</p>
               )}
 
@@ -352,7 +366,18 @@ const BgvFormRunner: React.FC<BgvFormRunnerProps> = ({
                     <ChevronLeft className="mr-2 w-5 h-5" /> Previous
                   </Button>
                 )}
-                {isLast ? (
+                {isAdmin ? (
+                  <div className="flex gap-2">
+                    {!isLast && (
+                      <Button type="button" variant="outline" size="lg" onClick={handleNext} disabled={saving || submitting}>
+                        Next <ChevronRight className="ml-2 w-5 h-5" />
+                      </Button>
+                    )}
+                    <Button type="submit" disabled={submitting || anyUploading} className="bg-brand-green hover:bg-brand-green-600 text-white px-4 sm:px-8" size="lg">
+                      {submitting ? 'Saving...' : submitLabel}
+                    </Button>
+                  </div>
+                ) : isLast ? (
                   <Button type="submit" disabled={submitting || !documentsReady || pendingConsents} className="bg-brand-green hover:bg-brand-green-600 text-white px-4 sm:px-8" size="lg">
                     {submitting ? 'Submitting...' : submitLabel}
                   </Button>

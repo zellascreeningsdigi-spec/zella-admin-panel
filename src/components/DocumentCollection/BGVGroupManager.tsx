@@ -7,20 +7,24 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { apiService } from '@/services/api';
 import { BGVFormConfig } from '@/types/customer';
 import { BgvGroup } from '@/types/bgvGroup';
-import { Users, Plus, Pencil, Trash2, AlertCircle, CheckCircle2, PencilRuler, Link2 } from 'lucide-react';
+import { Users, Plus, Pencil, Trash2, AlertCircle, CheckCircle2, PencilRuler, Link2, Send } from 'lucide-react';
 import FormBuilder from '@/components/BgvFormBuilder/FormBuilder';
 import { BuilderOverlay } from '@/components/BgvFormBuilder/BgvFormCard';
 
 interface BGVGroupManagerProps {
   customerId: string;
   companyName: string;
+  /** Changes whenever candidates are added or moved, to reload the counts. */
+  refreshKey?: number;
+  /** Called after links were emailed to a group, so the candidate list can refresh. */
+  onLinksSent?: () => void;
 }
 
 // Manages a company's BGV groups. A candidate assigned to a group gets the
 // group's form: either the company form, or the group's own form edited in
 // the form builder. Candidates on a group follow it live until they submit;
 // anything that becomes required after they started stays optional for them.
-const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyName }) => {
+const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyName, refreshKey, onLinksSent }) => {
   const [groups, setGroups] = useState<BgvGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -59,7 +63,42 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
 
   useEffect(() => {
     if (customerId) fetchGroups();
-  }, [customerId, fetchGroups]);
+  }, [customerId, fetchGroups, refreshKey]);
+
+  const [sendingGroupId, setSendingGroupId] = useState<string | null>(null);
+
+  /** Email the link to every candidate on the group who has not submitted. */
+  const sendGroupLinks = async (group: BgvGroup) => {
+    if (!window.confirm(
+      `Send the form link to every candidate in "${group.name}" who has not submitted yet?\n\n` +
+      'Candidates who already have a link get the same link again, so nothing they filled in is lost. ' +
+      'Candidates who have submitted are skipped.'
+    )) return;
+    try {
+      setSendingGroupId(group._id);
+      setListError(null);
+      const response = await apiService.sendBgvGroupLinks(group._id);
+      if (!response.success || !response.data) {
+        setListError(response.message || 'Failed to send links');
+        return;
+      }
+      const d = response.data;
+      const parts = [
+        d.total === 0
+          ? `No pending candidates in "${group.name}".`
+          : `Link sent to ${d.sent} candidate${d.sent === 1 ? '' : 's'} in "${group.name}".`
+      ];
+      if (d.skippedRecentlySent) parts.push(`${d.skippedRecentlySent} skipped (emailed seconds ago).`);
+      if (d.emailFailures.length) parts.push(`Email failed for ${d.emailFailures.length}: ${d.emailFailures.map((f) => f.email || f.id).join(', ')}.`);
+      if (d.emailFailures.length) setListError(parts.join(' '));
+      else flash(parts.join(' '));
+      onLinksSent?.();
+    } catch (error: any) {
+      setListError(error.message || 'Failed to send links');
+    } finally {
+      setSendingGroupId(null);
+    }
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -173,7 +212,7 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
               BGV Groups
             </CardTitle>
             <p className="text-sm text-gray-500 mt-1">
-              Ask different things of different candidates at {companyName}. Assign a group when adding a candidate.
+              Ask different things of different candidates at {companyName}. Assign a group when adding, editing or bulk uploading candidates, and use <strong>Send link</strong> to email a whole group at once.
               A group can use the company form or have its own. Candidates who have not submitted follow their
               group's form as it changes.
             </p>
@@ -225,6 +264,17 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
                 <span className="text-xs text-gray-500 shrink-0">
                   {group.candidateCount || 0} candidate{(group.candidateCount || 0) === 1 ? '' : 's'}
                 </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => sendGroupLinks(group)}
+                  disabled={sendingGroupId !== null || !group.candidateCount}
+                  title="Email the form link to everyone in this group who has not submitted"
+                >
+                  <Send className="h-3.5 w-3.5 mr-1" />
+                  {sendingGroupId === group._id ? 'Sending…' : 'Send link'}
+                </Button>
                 <Button type="button" variant="outline" size="sm" onClick={() => editGroupForm(group)} title="Edit this group's form">
                   <PencilRuler className="h-3.5 w-3.5 mr-1" /> Form
                 </Button>

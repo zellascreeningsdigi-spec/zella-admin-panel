@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, User, FileText, Briefcase, GraduationCap, Users, Clock, ShieldCheck, Download, RefreshCw, CheckCircle, XCircle, AlertCircle, Send, MessageCircle, Archive } from 'lucide-react';
+import { ArrowLeft, User, FileText, Briefcase, GraduationCap, Users, Clock, ShieldCheck, Download, RefreshCw, CheckCircle, XCircle, AlertCircle, Send, MessageCircle, Archive, PencilLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,6 +8,7 @@ import { DocumentCollection } from '@/types/documentCollection';
 import apiService from '@/services/api';
 import { CustomAnswersCard, OrphanedAnswersCard } from '@/components/BgvForm/CustomAnswers';
 import { findStepVisible } from '@/components/BgvFormBuilder/builderUtils';
+import AdminFormEditor from '@/components/BgvForm/AdminFormEditor';
 
 const DocumentCollectionDetailPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -23,6 +24,7 @@ const DocumentCollectionDetailPage = () => {
   const [generatingDocx, setGeneratingDocx] = useState(false);
   const [adminComments, setAdminComments] = useState('');
   const [downloadingAll, setDownloadingAll] = useState(false);
+  const [editingForm, setEditingForm] = useState(false);
 
   useEffect(() => {
     if (id) fetchCollection();
@@ -234,6 +236,11 @@ const DocumentCollectionDetailPage = () => {
               </div>
             </div>
             <div className="flex items-center gap-3">
+              {template && (
+                <Button variant="outline" onClick={() => setEditingForm(true)} title="Correct the candidate's answers or add what they missed">
+                  <PencilLine className="w-4 h-4 mr-2" /> Edit form answers
+                </Button>
+              )}
               <span className={`px-4 py-2 rounded-full text-sm font-medium ${
                 collection.status === 'approved' ? 'bg-green-100 text-green-800' :
                 collection.status === 'rejected' ? 'bg-red-100 text-red-800' :
@@ -250,6 +257,32 @@ const DocumentCollectionDetailPage = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 py-8">
+        {collection.adminEdits && collection.adminEdits.length > 0 && (() => {
+          const last = collection.adminEdits[collection.adminEdits.length - 1];
+          return (
+            <div className="mb-6 p-3 border border-blue-200 bg-blue-50 rounded-lg text-sm text-blue-900 flex items-center gap-2">
+              <PencilLine className="w-4 h-4 shrink-0" />
+              Form answers edited by an admin {collection.adminEdits.length === 1 ? 'once' : `${collection.adminEdits.length} times`} —
+              last by {last.editedByName || 'an admin'} on {new Date(last.editedAt).toLocaleString('en-IN')}.
+            </div>
+          );
+        })()}
+
+        {editingForm && template && (
+          <AdminFormEditor
+            collection={collection}
+            template={template}
+            onClose={() => setEditingForm(false)}
+            onSaved={() => {
+              setEditingForm(false);
+              fetchCollection();
+              alert(collection.verificationStatus === 'completed'
+                ? 'Form answers saved. Regenerate the report so it includes the changes.'
+                : 'Form answers saved.');
+            }}
+          />
+        )}
+
         {/* Not submitted alert */}
         {!hasSubmitted && (
           <Card className="mb-6 border-2 border-yellow-300 bg-yellow-50">

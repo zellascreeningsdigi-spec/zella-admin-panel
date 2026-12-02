@@ -44,6 +44,8 @@ const DocumentCollectionTab = ({
   const [loading, setLoading] = useState(false);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false);
+  // Bumped when candidates are added or moved, so group counts stay current.
+  const [groupRefreshKey, setGroupRefreshKey] = useState(0);
   const [editingCollection, setEditingCollection] = useState<DocumentCollection | null>(null);
   const [preselectedCustomerId, setPreselectedCustomerId] = useState<string | undefined>();
   const [preselectedCompanyName, setPreselectedCompanyName] = useState<string | undefined>();
@@ -237,6 +239,7 @@ const DocumentCollectionTab = ({
 
   const handleDialogSuccess = () => {
     setIsAddDialogOpen(false);
+    setGroupRefreshKey((k) => k + 1);
     setEditingCollection(null);
     setPreselectedCustomerId(undefined);
     setPreselectedCompanyName(undefined);
@@ -249,6 +252,7 @@ const DocumentCollectionTab = ({
 
   const handleBulkUploadSuccess = () => {
     setIsBulkUploadOpen(false);
+    setGroupRefreshKey((k) => k + 1);
     if (selectedCompany) {
       fetchCollections();
     }
@@ -386,6 +390,10 @@ const DocumentCollectionTab = ({
             <Download className="w-4 h-4 mr-2" />
             Export
           </Button>
+          <Button variant="outline" onClick={() => setIsBulkUploadOpen(true)}>
+            <Upload className="w-4 h-4 mr-2" />
+            Bulk Upload
+          </Button>
           <Button onClick={handleAdd}>
             <Plus className="w-4 h-4 mr-2" />
             Add Candidate
@@ -403,6 +411,8 @@ const DocumentCollectionTab = ({
       <BGVGroupManager
         customerId={selectedCompany.customerId}
         companyName={selectedCompany.companyName}
+        refreshKey={groupRefreshKey}
+        onLinksSent={() => { fetchCollections(); fetchStats(); }}
       />
 
       <DocumentCollectionFilters
@@ -437,6 +447,14 @@ const DocumentCollectionTab = ({
         editCollection={editingCollection}
         preselectedCustomerId={preselectedCustomerId}
         preselectedCompanyName={preselectedCompanyName}
+      />
+
+      <BulkUploadDialog
+        open={isBulkUploadOpen}
+        onClose={() => setIsBulkUploadOpen(false)}
+        onSuccess={handleBulkUploadSuccess}
+        preselectedCustomerId={selectedCompany.customerId}
+        preselectedCompanyName={selectedCompany.companyName}
       />
     </div>
   );

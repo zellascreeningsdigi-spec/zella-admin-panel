@@ -152,6 +152,8 @@ export interface DocumentCollection {
   customDocuments?: CustomDocumentsMap;
   generatedDocx?: GeneratedDocx;
   submittedAt?: string;
+  /** Each time an admin changed this candidate's form answers. */
+  adminEdits?: { editedAt: string; editedBy?: string; editedByName?: string }[];
   ipAddress?: string;
   userAgent?: string;
   adminComments?: string;

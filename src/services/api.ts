@@ -645,6 +645,26 @@ class ApiService {
     return this.post('/document-collections/reissue-links', payload);
   }
 
+  /** Move a pending candidate to another group of their company; null = company form. */
+  async changeDocumentCollectionGroup(id: string, bgvGroupId: string | null): Promise<ApiResponse<{
+    changed: boolean;
+    started: boolean;
+    groupName?: string | null;
+  }>> {
+    return this.put(`/document-collections/${id}/group`, { bgvGroupId });
+  }
+
+  /** Email every pending candidate on a group their (existing) link. */
+  async sendBgvGroupLinks(bgvGroupId: string): Promise<ApiResponse<{
+    total: number;
+    sent: number;
+    skippedRecentlySent: number;
+    skippedSubmitted: number;
+    emailFailures: { id: string; email: string | null; name: string | null }[];
+  }>> {
+    return this.post('/document-collections/send-group-links', { bgvGroupId });
+  }
+
   async deleteCustomer(customerId: string): Promise<ApiResponse<{
     customer: any;
   }>> {
@@ -1676,6 +1696,11 @@ class ApiService {
     expiresAt: string;
   }>> {
     return this.post(`/document-collections/${id}/send-link`);
+  }
+
+  /** Admin: correct or complete a candidate's form answers. Consents are kept as the candidate left them. */
+  async adminUpdateDocumentCollectionFormData(collectionId: string, formData: any): Promise<ApiResponse<any>> {
+    return this.put(`/document-collections/${collectionId}/form-data`, { formData });
   }
 
   async adminUploadDocumentCollectionFile(collectionId: string, file: File, docType: string): Promise<ApiResponse<any>> {
