@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, User, FileText, Briefcase, GraduationCap, Users, Clock, ShieldCheck, Download, RefreshCw, CheckCircle, XCircle, AlertCircle, Send, MessageCircle, Archive, PencilLine } from 'lucide-react';
+import { ArrowLeft, User, FileText, Briefcase, GraduationCap, Users, Clock, ShieldCheck, Download, RefreshCw, CheckCircle, XCircle, AlertCircle, Send, MessageCircle, Archive, PencilLine, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,7 @@ import apiService from '@/services/api';
 import { CustomAnswersCard, OrphanedAnswersCard } from '@/components/BgvForm/CustomAnswers';
 import { findStepVisible } from '@/components/BgvFormBuilder/builderUtils';
 import AdminFormEditor from '@/components/BgvForm/AdminFormEditor';
+import SendLinksDialog from '@/components/DocumentCollection/SendLinksDialog';
 
 const DocumentCollectionDetailPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -25,6 +26,7 @@ const DocumentCollectionDetailPage = () => {
   const [adminComments, setAdminComments] = useState('');
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [editingForm, setEditingForm] = useState(false);
+  const [requestingChanges, setRequestingChanges] = useState(false);
 
   useEffect(() => {
     if (id) fetchCollection();
@@ -236,6 +238,11 @@ const DocumentCollectionDetailPage = () => {
               </div>
             </div>
             <div className="flex items-center gap-3">
+              {collection.verificationStatus === 'completed' && (
+                <Button variant="outline" onClick={() => setRequestingChanges(true)} title="Reopen the submitted form and ask the candidate to fill in what is missing" className="border-amber-500 text-amber-800 hover:bg-amber-50">
+                  <RotateCcw className="w-4 h-4 mr-2" /> Request changes
+                </Button>
+              )}
               {template && (
                 <Button variant="outline" onClick={() => setEditingForm(true)} title="Correct the candidate's answers or add what they missed">
                   <PencilLine className="w-4 h-4 mr-2" /> Edit form answers
@@ -267,6 +274,28 @@ const DocumentCollectionDetailPage = () => {
             </div>
           );
         })()}
+
+        {collection.reopenHistory && collection.reopenHistory.length > 0 && (() => {
+          const last = collection.reopenHistory[collection.reopenHistory.length - 1];
+          return (
+            <div className="mb-6 p-3 border border-amber-200 bg-amber-50 rounded-lg text-sm text-amber-900">
+              <p className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                Reopened for changes {collection.reopenHistory.length === 1 ? 'once' : `${collection.reopenHistory.length} times`} —
+                last by {last.reopenedByName || 'an admin'} on {new Date(last.reopenedAt).toLocaleString('en-IN')}.
+              </p>
+              {last.message && <p className="mt-1 ml-6 text-amber-800 whitespace-pre-line">“{last.message}”</p>}
+            </div>
+          );
+        })()}
+
+        <SendLinksDialog
+          open={requestingChanges}
+          onClose={() => setRequestingChanges(false)}
+          onSent={fetchCollection}
+          title={`Request changes — ${collection.name}`}
+          ids={collection._id ? [collection._id] : []}
+        />
 
         {editingForm && template && (
           <AdminFormEditor

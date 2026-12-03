@@ -35,6 +35,17 @@ interface VerificationSubmitData {
   candidateComments?: string;
 }
 
+export interface LinkRecipient {
+  _id: string;
+  name: string;
+  email: string;
+  code: string;
+  group: string | null;
+  status: 'not_initiated' | 'link_sent' | 'in_progress' | 'expired' | 'submitted';
+  lastEmailedAt: string | null;
+  reopenCount: number;
+}
+
 class ApiService {
   private getAuthToken(): string | null {
     return localStorage.getItem('auth_token');
@@ -654,15 +665,27 @@ class ApiService {
     return this.put(`/document-collections/${id}/group`, { bgvGroupId });
   }
 
-  /** Email every pending candidate on a group their (existing) link. */
-  async sendBgvGroupLinks(bgvGroupId: string): Promise<ApiResponse<{
-    total: number;
-    sent: number;
-    skippedRecentlySent: number;
-    skippedSubmitted: number;
-    emailFailures: { id: string; email: string | null; name: string | null }[];
+  /** Candidates for the Send links dialog: a company, one group, or named candidates. */
+  async getLinkRecipients(params: { customerId?: string; bgvGroupId?: string; ids?: string[] }): Promise<ApiResponse<{
+    candidates: LinkRecipient[];
+    defaultChangesMessage: string;
   }>> {
-    return this.post('/document-collections/send-group-links', { bgvGroupId });
+    const q = new URLSearchParams();
+    if (params.customerId) q.set('customerId', params.customerId);
+    if (params.bgvGroupId) q.set('bgvGroupId', params.bgvGroupId);
+    if (params.ids?.length) q.set('ids', params.ids.join(','));
+    return this.get(`/document-collections/link-recipients?${q.toString()}`);
+  }
+
+  /**
+   * Email the selected candidates their link. Submitted candidates are
+   * reopened for changes and sent `changesMessage`.
+   */
+  async sendCandidateLinks(ids: string[], changesMessage?: string): Promise<ApiResponse<{
+    counts: Record<'sent' | 'reopened' | 'skippedRecentlySent' | 'emailFailed' | 'notFound' | 'error', number>;
+    results: { id: string; name: string | null; email: string | null; outcome: string; message?: string; reopened?: boolean }[];
+  }>> {
+    return this.post('/document-collections/send-links', { ids, changesMessage });
   }
 
   async deleteCustomer(customerId: string): Promise<ApiResponse<{

@@ -105,19 +105,17 @@ const CompanyListTable = ({
             >
               <Plus className="w-4 h-4" />
             </Button>
-            {row.original.notInitiated > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSendAllLinks(row.original);
-                }}
-                title="Send All Links"
-              >
-                <Send className="w-4 h-4" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSendAllLinks(row.original);
+              }}
+              title="Send links"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
           </div>
         ),
       },

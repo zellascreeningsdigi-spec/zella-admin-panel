@@ -9,6 +9,7 @@ import { BGVFormConfig } from '@/types/customer';
 import { BgvGroup } from '@/types/bgvGroup';
 import { Users, Plus, Pencil, Trash2, AlertCircle, CheckCircle2, PencilRuler, Link2, Send } from 'lucide-react';
 import FormBuilder from '@/components/BgvFormBuilder/FormBuilder';
+import SendLinksDialog from './SendLinksDialog';
 import { BuilderOverlay } from '@/components/BgvFormBuilder/BgvFormCard';
 
 interface BGVGroupManagerProps {
@@ -65,40 +66,8 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
     if (customerId) fetchGroups();
   }, [customerId, fetchGroups, refreshKey]);
 
-  const [sendingGroupId, setSendingGroupId] = useState<string | null>(null);
-
-  /** Email the link to every candidate on the group who has not submitted. */
-  const sendGroupLinks = async (group: BgvGroup) => {
-    if (!window.confirm(
-      `Send the form link to every candidate in "${group.name}" who has not submitted yet?\n\n` +
-      'Candidates who already have a link get the same link again, so nothing they filled in is lost. ' +
-      'Candidates who have submitted are skipped.'
-    )) return;
-    try {
-      setSendingGroupId(group._id);
-      setListError(null);
-      const response = await apiService.sendBgvGroupLinks(group._id);
-      if (!response.success || !response.data) {
-        setListError(response.message || 'Failed to send links');
-        return;
-      }
-      const d = response.data;
-      const parts = [
-        d.total === 0
-          ? `No pending candidates in "${group.name}".`
-          : `Link sent to ${d.sent} candidate${d.sent === 1 ? '' : 's'} in "${group.name}".`
-      ];
-      if (d.skippedRecentlySent) parts.push(`${d.skippedRecentlySent} skipped (emailed seconds ago).`);
-      if (d.emailFailures.length) parts.push(`Email failed for ${d.emailFailures.length}: ${d.emailFailures.map((f) => f.email || f.id).join(', ')}.`);
-      if (d.emailFailures.length) setListError(parts.join(' '));
-      else flash(parts.join(' '));
-      onLinksSent?.();
-    } catch (error: any) {
-      setListError(error.message || 'Failed to send links');
-    } finally {
-      setSendingGroupId(null);
-    }
-  };
+  // Group whose Send links dialog is open.
+  const [sendGroup, setSendGroup] = useState<BgvGroup | null>(null);
 
   const openCreate = () => {
     setEditing(null);
@@ -212,7 +181,7 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
               BGV Groups
             </CardTitle>
             <p className="text-sm text-gray-500 mt-1">
-              Ask different things of different candidates at {companyName}. Assign a group when adding, editing or bulk uploading candidates, and use <strong>Send link</strong> to email a whole group at once.
+              Ask different things of different candidates at {companyName}. Assign a group when adding, editing or bulk uploading candidates, and use <strong>Send link</strong> to email a group, including asking submitted candidates for changes.
               A group can use the company form or have its own. Candidates who have not submitted follow their
               group's form as it changes.
             </p>
@@ -268,12 +237,12 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => sendGroupLinks(group)}
-                  disabled={sendingGroupId !== null || !group.candidateCount}
-                  title="Email the form link to everyone in this group who has not submitted"
+                  onClick={() => setSendGroup(group)}
+                  disabled={!group.candidateCount}
+                  title="Choose who in this group gets the form link"
                 >
                   <Send className="h-3.5 w-3.5 mr-1" />
-                  {sendingGroupId === group._id ? 'Sending…' : 'Send link'}
+                  Send link
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={() => editGroupForm(group)} title="Edit this group's form">
                   <PencilRuler className="h-3.5 w-3.5 mr-1" /> Form
@@ -366,6 +335,15 @@ const BGVGroupManager: React.FC<BGVGroupManagerProps> = ({ customerId, companyNa
           </div>
         </DialogContent>
       </Dialog>
+
+      <SendLinksDialog
+        open={!!sendGroup}
+        onClose={() => setSendGroup(null)}
+        onSent={() => { fetchGroups(); onLinksSent?.(); }}
+        title={sendGroup ? `Send link — ${sendGroup.name}` : ''}
+        customerId={customerId}
+        bgvGroupId={sendGroup?._id}
+      />
 
       {builderGroup && (
         <BuilderOverlay>

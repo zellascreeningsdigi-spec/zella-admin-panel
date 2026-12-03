@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Upload, Download, ArrowLeft } from 'lucide-react';
+import { Plus, Upload, Download, ArrowLeft, Send } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,6 +12,7 @@ import BulkUploadDialog from './BulkUploadDialog';
 import DocumentCollectionFilters from './DocumentCollectionFilters';
 import BgvFormCard from '@/components/BgvFormBuilder/BgvFormCard';
 import BGVGroupManager from './BGVGroupManager';
+import SendLinksDialog from './SendLinksDialog';
 
 interface DocumentCollectionTabProps {
   initialSelectedCompanyId?: string;
@@ -157,29 +158,28 @@ const DocumentCollectionTab = ({
     setIsAddDialogOpen(true);
   };
 
-  const handleSendAllLinks = async (company: CompanySummary) => {
-    if (company.notInitiated === 0) {
-      alert('No candidates with "Not Sent" status for this company.');
-      return;
-    }
-    if (!window.confirm(`Send BGV form links to all ${company.notInitiated} unsent candidates of ${company.companyName}?`)) {
-      return;
-    }
-    try {
-      const response = await apiService.sendAllDocumentCollectionLinks(company.customerId);
-      if (response.success) {
-        alert(response.message || 'Links sent successfully!');
-        fetchCompanies();
-        if (selectedCompany) {
-          fetchCollections();
-          fetchStats();
-        }
-      }
-    } catch (error) {
-      console.error('Send all links error:', error);
-      alert('Failed to send links');
+  // Company whose Send links dialog is open (all its candidates, any group).
+  const [sendLinksCompany, setSendLinksCompany] = useState<{ customerId: string; companyName: string } | null>(null);
+  const handleSendAllLinks = (company: CompanySummary) => {
+    setSendLinksCompany({ customerId: company.customerId, companyName: company.companyName });
+  };
+  const handleLinksSent = () => {
+    fetchCompanies();
+    fetchStats();
+    if (selectedCompany) {
+      fetchCollections();
+      setGroupRefreshKey((k) => k + 1);
     }
   };
+  const sendLinksDialog = (
+    <SendLinksDialog
+      open={!!sendLinksCompany}
+      onClose={() => setSendLinksCompany(null)}
+      onSent={handleLinksSent}
+      title={sendLinksCompany ? `Send links — ${sendLinksCompany.companyName}` : ''}
+      customerId={sendLinksCompany?.customerId}
+    />
+  );
 
   // Level 2 handlers
   const handleAdd = () => {
@@ -368,6 +368,7 @@ const DocumentCollectionTab = ({
           onClose={() => setIsBulkUploadOpen(false)}
           onSuccess={handleBulkUploadSuccess}
         />
+        {sendLinksDialog}
       </div>
     );
   }
@@ -389,6 +390,10 @@ const DocumentCollectionTab = ({
           <Button variant="outline" onClick={handleExport}>
             <Download className="w-4 h-4 mr-2" />
             Export
+          </Button>
+          <Button variant="outline" onClick={() => setSendLinksCompany({ customerId: selectedCompany.customerId, companyName: selectedCompany.companyName })}>
+            <Send className="w-4 h-4 mr-2" />
+            Send links
           </Button>
           <Button variant="outline" onClick={() => setIsBulkUploadOpen(true)}>
             <Upload className="w-4 h-4 mr-2" />
@@ -456,6 +461,7 @@ const DocumentCollectionTab = ({
         preselectedCustomerId={selectedCompany.customerId}
         preselectedCompanyName={selectedCompany.companyName}
       />
+      {sendLinksDialog}
     </div>
   );
 };

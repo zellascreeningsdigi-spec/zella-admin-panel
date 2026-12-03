@@ -154,6 +154,8 @@ export interface DocumentCollection {
   submittedAt?: string;
   /** Each time an admin changed this candidate's form answers. */
   adminEdits?: { editedAt: string; editedBy?: string; editedByName?: string }[];
+  /** Each time an admin reopened the submitted form and asked for changes. */
+  reopenHistory?: { reopenedAt: string; reopenedByName?: string; message?: string; previousStatus?: string }[];
   ipAddress?: string;
   userAgent?: string;
   adminComments?: string;
