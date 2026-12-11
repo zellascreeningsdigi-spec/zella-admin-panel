@@ -46,6 +46,28 @@ export interface LinkRecipient {
   reopenCount: number;
 }
 
+// Fired when the server refuses a vendor's request because their agreement needs
+// signing. VendorAgreementGate listens for it.
+export const AGREEMENT_REQUIRED_EVENT = 'vendor-agreement-required';
+
+// keepPage: the page behind the gate is loaded and may hold unsaved work.
+const announceAgreementRequired = (keepPage: boolean) =>
+  window.dispatchEvent(new CustomEvent(AGREEMENT_REQUIRED_EVENT, { detail: { keepPage } }));
+
+export interface ReportFilterOption {
+  id: string;
+  name: string;
+}
+
+export interface AgreementHistoryEntry {
+  _id: string;
+  fileName?: string;
+  signedName?: string;
+  signedAt?: string | null;
+  replacedAt?: string | null;
+  hasPdf: boolean;
+}
+
 class ApiService {
   private getAuthToken(): string | null {
     return localStorage.getItem('auth_token');
@@ -91,10 +113,15 @@ class ApiService {
           throw new Error(data.message || 'Authentication required');
         }
 
-        // Vendor hasn't signed the mandatory agreement — route to the gate
-        // (which lives at /dashboard behind VendorGuard).
+        // Vendor must sign first (e.g. a new agreement was uploaded while they
+        // were working). The gate wraps the vendor pages and opens in place, so
+        // nothing typed there is lost; any other page goes to the dashboard.
         if (response.status === 403 && data?.code === 'AGREEMENT_NOT_SIGNED') {
-          if (window.location.pathname !== '/dashboard') {
+          const { pathname } = window.location;
+          if (pathname === '/dashboard' || pathname.startsWith('/vendor/')) {
+            // A refused load leaves the page empty, so there is nothing to keep.
+            announceAgreementRequired((config.method || 'GET') !== 'GET');
+          } else {
             window.location.href = '/dashboard';
           }
           throw new Error(data.message || 'Agreement not signed');
@@ -767,6 +794,8 @@ class ApiService {
     version: string;
     title: string;
     sections: { heading: string | null; body: string }[];
+    isUploaded: boolean;
+    fileName: string;
     vendorName: string;
     vendorAddress: string;
     status: { signed: boolean; signedName: string; signedAt: string | null; agreementVersion: string };
@@ -774,10 +803,59 @@ class ApiService {
     return this.get('/vendors/agreement');
   }
 
-  async signVendorAgreement(signedName: string): Promise<ApiResponse<{
+  // `version` is the agreement the vendor was shown; the server refuses the
+  // signature if it has been replaced since.
+  async signVendorAgreement(signedName: string, version: string): Promise<ApiResponse<{
     status: { signed: boolean; signedName: string; signedAt: string | null; agreementVersion: string };
   }>> {
-    return this.post('/vendors/agreement/sign', { signedName });
+    return this.post('/vendors/agreement/sign', { signedName, version });
+  }
+
+  private async fetchPdf(endpoint: string): Promise<Blob> {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.message || 'Failed to load the agreement.');
+    }
+    return response.blob();
+  }
+
+  // The logged-in vendor's own agreement; readable before signing.
+  async getMyAgreementPdf(): Promise<Blob> {
+    return this.fetchPdf('/vendors/agreement/pdf');
+  }
+
+  // A vendor's current agreement, or an earlier signed copy (super-admin).
+  async getVendorAgreementPdf(vendorId: string, historyId?: string): Promise<Blob> {
+    return this.fetchPdf(
+      historyId
+        ? `/vendors/${vendorId}/agreement/history/${historyId}/pdf`
+        : `/vendors/${vendorId}/agreement/pdf`
+    );
+  }
+
+  async getVendorAgreementHistory(vendorId: string): Promise<ApiResponse<{ history: AgreementHistoryEntry[] }>> {
+    return this.get(`/vendors/${vendorId}/agreement/history`);
+  }
+
+  // Replaces one vendor's agreement. A signed vendor becomes unsigned.
+  async uploadVendorAgreement(vendorId: string, file: File): Promise<ApiResponse<{ vendor: any }>> {
+    const formData = new FormData();
+    formData.append('agreement', file);
+    const response = await fetch(`${API_BASE_URL}/vendors/${vendorId}/agreement`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || 'Failed to upload the agreement.');
+    return data;
+  }
+
+  async sendVendorAgreementLink(vendorId: string): Promise<ApiResponse<{ linkSentAt: string }>> {
+    return this.post(`/vendors/${vendorId}/agreement/send-link`);
   }
 
   async getVendorMembers(): Promise<ApiResponse<{ members: any[] }>> {
@@ -824,6 +902,7 @@ class ApiService {
         if (window.location.pathname !== '/login') window.location.href = '/login';
         throw new Error('Authentication required');
       }
+      if (data.code === 'AGREEMENT_NOT_SIGNED') announceAgreementRequired(true);
       throw new Error(data.message || `HTTP error! status: ${response.status}`);
     }
     return data;
@@ -847,6 +926,7 @@ class ApiService {
         if (window.location.pathname !== '/login') window.location.href = '/login';
         throw new Error('Authentication required');
       }
+      if (data.code === 'AGREEMENT_NOT_SIGNED') announceAgreementRequired(true);
       throw new Error(data.message || `HTTP error! status: ${response.status}`);
     }
     return data;
@@ -1090,6 +1170,9 @@ class ApiService {
     search?: string;
     status?: string;
     customerId?: string;
+    requestedBy?: string;
+    delivery?: string;
+    hasDocuments?: string;
     sortBy?: string;
     sortOrder?: string;
     dateFrom?: string;
@@ -1099,6 +1182,7 @@ class ApiService {
     currentPage: number;
     totalPages: number;
     totalReports: number;
+    statusCounts?: Record<string, number>;
   }> {
     const queryString = new URLSearchParams(
       Object.entries(params || {})
@@ -1108,6 +1192,11 @@ class ApiService {
 
     // Backend returns this structure directly, not wrapped in ApiResponse
     return this.get(`/reports${queryString ? `?${queryString}` : ''}`) as any;
+  }
+
+  // Companies and senders that appear in the caller's reports.
+  async getReportFilterOptions(): Promise<{ companies: ReportFilterOption[]; senders: ReportFilterOption[] }> {
+    return this.get('/reports/filter-options') as any;
   }
 
   async getReportById(reportId: string): Promise<any> {

@@ -4,7 +4,7 @@ import { apiService } from '@/services/api';
 import { Customer } from '@/types/customer';
 import { Report } from '@/types/report';
 import { RefreshCw, Building2, FileText, Upload, CheckCircle, Clock } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import CompaniesTable from './CompaniesTable';
@@ -12,6 +12,7 @@ import CustomersFilters, { CustomerFilters } from '../Customers/CustomersFilters
 import SendReportDialog from './SendReportDialog';
 import ReportDetailsView from './ReportDetailsView';
 import ReportsListTable from './ReportsListTable';
+import ReportsFilters, { EMPTY_REPORT_FILTERS, hasActiveReportFilters, ReportFilters } from './ReportsFilters';
 
 const ReportsTab: React.FC = () => {
   const navigate = useNavigate();
@@ -29,6 +30,10 @@ const ReportsTab: React.FC = () => {
   const [customersTotal, setCustomersTotal] = useState(0);
   const [reportsPage, setReportsPage] = useState(1);
   const [reportsTotal, setReportsTotal] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const [reportFilters, setReportFilters] = useState<ReportFilters>(EMPTY_REPORT_FILTERS);
+  // Filters can change faster than responses arrive; only the latest one counts.
+  const latestReportsRequest = useRef(0);
   const PAGE_SIZE = 10;
 
   const isCustomer = user?.role === 'customer';
@@ -66,6 +71,7 @@ const ReportsTab: React.FC = () => {
   };
 
   const fetchReports = async () => {
+    const requestId = ++latestReportsRequest.current;
     try {
       if (initialLoad) {
         setLoading(true);
@@ -75,16 +81,26 @@ const ReportsTab: React.FC = () => {
       const response = await apiService.getReports({
         page: reportsPage,
         limit: PAGE_SIZE,
-        customerId: isCustomer ? user?.customerId : undefined,
+        customerId: isCustomer ? user?.customerId : (reportFilters.customerId || undefined),
+        search: reportFilters.search.trim() || undefined,
+        requestedBy: reportFilters.requestedBy || undefined,
+        dateFrom: reportFilters.dateFrom || undefined,
+        dateTo: reportFilters.dateTo || undefined,
+        status: reportFilters.status || undefined,
+        delivery: reportFilters.delivery || undefined,
+        hasDocuments: reportFilters.hasDocuments || undefined,
+        sortBy: reportFilters.sort.split(':')[0],
+        sortOrder: reportFilters.sort.split(':')[1],
       });
 
-      if (response) {
+      if (response && requestId === latestReportsRequest.current) {
         setReports(response.reports || []);
         setReportsTotal(response.totalReports ?? 0);
+        setStatusCounts(response.statusCounts || {});
       }
     } catch (err) {
       console.error('Error fetching reports:', err);
-      setError('Failed to load reports. Please try again.');
+      if (requestId === latestReportsRequest.current) setError('Failed to load reports. Please try again.');
     } finally {
       if (initialLoad) {
         setLoading(false);
@@ -94,17 +110,21 @@ const ReportsTab: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isCustomer) {
-      // Customer users only see reports
-      setViewMode('reports');
-      fetchReports();
-    } else {
-      // Admin users see companies by default
-      fetchCustomers();
-      fetchReports();
-    }
+    // Customer users only see reports; admin users see companies by default.
+    if (isCustomer) setViewMode('reports');
+    else fetchCustomers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customersPage, reportsPage]);
+  }, [customersPage]);
+
+  useEffect(() => {
+    fetchReports();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportsPage, reportFilters]);
+
+  const handleReportFiltersChange = useCallback((next: ReportFilters) => {
+    setReportsPage(1);
+    setReportFilters(next);
+  }, []);
 
   const handleRefresh = () => {
     if (viewMode === 'companies') {
@@ -200,7 +220,7 @@ const ReportsTab: React.FC = () => {
           <p className="text-gray-600 mt-1">
             {viewMode === 'companies'
               ? `Send reports to companies (${customersTotal} total companies)`
-              : `View reports (${reportsTotal} total reports)`}
+              : `View reports (${reportsTotal} ${hasActiveReportFilters(reportFilters) ? 'matching' : 'total'} reports)`}
           </p>
         </div>
         <div className="flex space-x-3">
@@ -305,7 +325,9 @@ const ReportsTab: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Total Reports</CardTitle>
+                <CardTitle className="text-sm font-medium">
+                  {hasActiveReportFilters(reportFilters) ? 'Matching Reports' : 'Total Reports'}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center">
@@ -322,7 +344,7 @@ const ReportsTab: React.FC = () => {
                 <div className="flex items-center">
                   <Clock className="h-8 w-8 text-yellow-600 mr-2" />
                   <div className="text-2xl font-bold">
-                    {reports.filter(r => r.status === 'pending').length}
+                    {statusCounts.pending || 0}
                   </div>
                 </div>
               </CardContent>
@@ -335,7 +357,7 @@ const ReportsTab: React.FC = () => {
                 <div className="flex items-center">
                   <Upload className="h-8 w-8 text-blue-600 mr-2" />
                   <div className="text-2xl font-bold">
-                    {reports.filter(r => r.status === 'in-progress').length}
+                    {statusCounts['in-progress'] || 0}
                   </div>
                 </div>
               </CardContent>
@@ -348,7 +370,7 @@ const ReportsTab: React.FC = () => {
                 <div className="flex items-center">
                   <CheckCircle className="h-8 w-8 text-green-600 mr-2" />
                   <div className="text-2xl font-bold">
-                    {reports.filter(r => r.status === 'submitted' || r.status === 'reviewed').length}
+                    {(statusCounts.submitted || 0) + (statusCounts.reviewed || 0)}
                   </div>
                 </div>
               </CardContent>
@@ -368,8 +390,14 @@ const ReportsTab: React.FC = () => {
               </CardDescription>
             </CardHeader>
             <CardContent>
+              <ReportsFilters
+                filters={reportFilters}
+                onChange={handleReportFiltersChange}
+                showCompany={!isCustomer}
+              />
               <ReportsListTable
                 reports={reports}
+                filtered={hasActiveReportFilters(reportFilters)}
                 onViewReport={handleViewReport}
                 onDeleteReport={!isCustomer ? (reportId) => {
                   if (window.confirm('Delete this report request?')) {

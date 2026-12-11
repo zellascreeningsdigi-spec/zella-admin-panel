@@ -1,4 +1,4 @@
-import { Edit, Ban, Trash2, Download } from 'lucide-react';
+import { Edit, Ban, Trash2, Download, Eye, Upload, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiService } from '@/services/api';
 import {
@@ -29,7 +29,11 @@ export interface Vendor {
     signedName?: string;
     signedAt?: string | null;
     agreementVersion?: string;
+    linkSentAt?: string | null;
+    custom?: { version?: string; fileName?: string };
   };
+  // Created but never emailed their login details.
+  loginEmailPending?: boolean;
 }
 
 interface VendorsTableProps {
@@ -39,9 +43,24 @@ interface VendorsTableProps {
   onDeactivate: (vendor: Vendor) => void;
   // Permanently deletes the vendor + its logins (super-admin only, irreversible).
   onDeletePermanently: (vendor: Vendor) => void;
+  onViewAgreement: (vendor: Vendor) => void;
+  onUploadAgreement: (vendor: Vendor) => void;
+  onSendAgreementLink: (vendor: Vendor) => void;
+  // Vendor whose link is being emailed right now.
+  sendingLinkId?: string | null;
 }
 
-const VendorsTable = ({ vendors, loading, onEdit, onDeactivate, onDeletePermanently }: VendorsTableProps) => {
+const VendorsTable = ({
+  vendors,
+  loading,
+  onEdit,
+  onDeactivate,
+  onDeletePermanently,
+  onViewAgreement,
+  onUploadAgreement,
+  onSendAgreementLink,
+  sendingLinkId,
+}: VendorsTableProps) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -81,36 +100,54 @@ const VendorsTable = ({ vendors, loading, onEdit, onDeactivate, onDeletePermanen
     }
   };
 
-  // Shows whether the vendor has e-signed the agreement, and by whom / when.
-  // Signed vendors also get a Download button for the agreement PDF.
+  // Signing status, plus view / upload / send link. Viewing is always available.
   const agreementCell = (vendor: Vendor) => {
     const a = vendor.agreement;
-    if (a?.signed) {
-      return (
-        <div className="text-xs">
-          <div className="flex items-center gap-1">
-            <span className="px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-              Signed
-            </span>
+    const signed = !!a?.signed;
+    const action = 'h-7 px-2 text-xs justify-start';
+    return (
+      <div className="text-xs space-y-1">
+        <span
+          className={`inline-block px-2 py-1 rounded-full font-medium ${
+            signed ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
+          }`}
+        >
+          {signed ? 'Signed' : 'Not signed'}
+        </span>
+        {signed && a?.signedName && <div className="text-gray-700">by {a.signedName}</div>}
+        {signed && a?.signedAt && <div className="text-gray-500">{fmtDate(a.signedAt)}</div>}
+        {!signed && a?.linkSentAt && (
+          <div className="text-gray-500">Link sent {fmtDate(a.linkSentAt)}</div>
+        )}
+        {!signed && !a?.linkSentAt && (vendor.loginEmailPending || a?.custom?.version) && (
+          <div className="text-amber-700">Link not sent yet</div>
+        )}
+        <div className="flex flex-col items-start -ml-2">
+          <Button variant="ghost" size="sm" className={action} onClick={() => onViewAgreement(vendor)}>
+            <Eye className="w-3.5 h-3.5 mr-1.5" /> View
+          </Button>
+          <Button variant="ghost" size="sm" className={action} onClick={() => onUploadAgreement(vendor)}>
+            <Upload className="w-3.5 h-3.5 mr-1.5" /> Upload new
+          </Button>
+          {signed && (
+            <Button variant="ghost" size="sm" className={action} onClick={() => handleDownloadAgreement(vendor)}>
+              <Download className="w-3.5 h-3.5 mr-1.5" /> Download
+            </Button>
+          )}
+          {!signed && vendor.isActive && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 px-1"
-              onClick={() => handleDownloadAgreement(vendor)}
-              title="Download agreement PDF"
+              className={action}
+              disabled={sendingLinkId === vendor._id}
+              onClick={() => onSendAgreementLink(vendor)}
             >
-              <Download className="w-4 h-4 text-blue-600" />
+              <Mail className="w-3.5 h-3.5 mr-1.5" />
+              {sendingLinkId === vendor._id ? 'Sending…' : 'Send link'}
             </Button>
-          </div>
-          {a.signedName && <div className="mt-1 text-gray-700">by {a.signedName}</div>}
-          {a.signedAt && <div className="text-gray-400">{fmtDate(a.signedAt)}</div>}
+          )}
         </div>
-      );
-    }
-    return (
-      <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-        Not signed
-      </span>
+      </div>
     );
   };
 
@@ -129,7 +166,7 @@ const VendorsTable = ({ vendors, loading, onEdit, onDeactivate, onDeletePermanen
               <TableHead>GSTIN</TableHead>
               <TableHead>Price / Case (₹)</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Agreement</TableHead>
+              <TableHead className="min-w-[150px]">Agreement</TableHead>
               <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -216,7 +253,7 @@ const VendorsTable = ({ vendors, loading, onEdit, onDeactivate, onDeletePermanen
             )}
             <div className="text-sm"><span className="text-gray-500">GSTIN:</span> {vendor.gstin || '-'}</div>
             <div className="text-sm"><span className="text-gray-500">Price / Case (₹):</span> {vendor.addressVerificationPrice}</div>
-            <div className="text-sm flex items-center gap-2">
+            <div className="text-sm flex items-start gap-2">
               <span className="text-gray-500">Agreement:</span> {agreementCell(vendor)}
             </div>
             <div className="flex gap-2 pt-1">

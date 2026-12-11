@@ -6,6 +6,8 @@ import { apiService } from '@/services/api';
 import VendorsTable, { Vendor } from './VendorsTable';
 import AddVendorDialog from './AddVendorDialog';
 import DeleteVendorDialog from './DeleteVendorDialog';
+import VendorAgreementDialog from './VendorAgreementDialog';
+import UploadAgreementDialog from './UploadAgreementDialog';
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +20,9 @@ const VendorsTab = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
   const [deletingVendor, setDeletingVendor] = useState<Vendor | null>(null);
+  const [viewingVendor, setViewingVendor] = useState<Vendor | null>(null);
+  const [uploadingVendor, setUploadingVendor] = useState<Vendor | null>(null);
+  const [sendingLinkId, setSendingLinkId] = useState<string | null>(null);
 
   const fetchVendors = useCallback(async () => {
     try {
@@ -71,6 +76,20 @@ const VendorsTab = () => {
     }
   };
 
+  const handleSendAgreementLink = async (vendor: Vendor) => {
+    if (!window.confirm(`Email ${vendor.email} a link to log in and sign their agreement?`)) return;
+    setSendingLinkId(vendor._id);
+    try {
+      const response = await apiService.sendVendorAgreementLink(vendor._id);
+      alert(response.message || 'Link sent.');
+      fetchVendors();
+    } catch (error: any) {
+      alert(error.message || 'Failed to send the link');
+    } finally {
+      setSendingLinkId(null);
+    }
+  };
+
   const handleDialogSuccess = () => {
     setIsDialogOpen(false);
     setEditingVendor(null);
@@ -90,8 +109,8 @@ const VendorsTab = () => {
         <div>
           <h2 className="text-xl sm:text-2xl font-bold">Vendors</h2>
           <p className="text-sm sm:text-base text-gray-500">
-            Manage verification vendors. New vendors get a login with a default password and are
-            asked to reset it on first sign-in.
+            Manage verification vendors. New vendors are not emailed until you click Send link, so
+            you can check their agreement first.
           </p>
         </div>
         <Button className="w-full sm:w-auto" onClick={handleAdd}>
@@ -119,6 +138,10 @@ const VendorsTab = () => {
         onEdit={handleEdit}
         onDeactivate={handleDeactivate}
         onDeletePermanently={setDeletingVendor}
+        onViewAgreement={setViewingVendor}
+        onUploadAgreement={setUploadingVendor}
+        onSendAgreementLink={handleSendAgreementLink}
+        sendingLinkId={sendingLinkId}
       />
 
       {pageCount > 1 && (
@@ -156,6 +179,17 @@ const VendorsTab = () => {
         }}
         onSuccess={handleDialogSuccess}
         editVendor={editingVendor}
+      />
+
+      <VendorAgreementDialog vendor={viewingVendor} onClose={() => setViewingVendor(null)} />
+
+      <UploadAgreementDialog
+        vendor={uploadingVendor}
+        onClose={() => setUploadingVendor(null)}
+        onSuccess={() => {
+          setUploadingVendor(null);
+          fetchVendors();
+        }}
       />
 
       <DeleteVendorDialog

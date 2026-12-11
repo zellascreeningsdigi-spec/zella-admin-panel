@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 
 interface ReportsListTableProps {
   reports: Report[];
+  // True when filters are on, so an empty list means nothing matched.
+  filtered?: boolean;
   onViewReport: (report: Report) => void;
   onDeleteReport?: (reportId: string) => void;
   currentPage?: number;
@@ -15,6 +17,7 @@ interface ReportsListTableProps {
 
 const ReportsListTable: React.FC<ReportsListTableProps> = ({
   reports,
+  filtered = false,
   onViewReport,
   onDeleteReport,
   currentPage = 1,
@@ -36,8 +39,12 @@ const ReportsListTable: React.FC<ReportsListTableProps> = ({
     return (
       <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
         <FileText className="h-16 w-16 mx-auto text-gray-400 mb-4" />
-        <h3 className="text-lg font-medium text-gray-900 mb-2">No report requests</h3>
-        <p className="text-sm text-gray-500">Report requests will appear here when created</p>
+        <h3 className="text-lg font-medium text-gray-900 mb-2">
+          {filtered ? 'No reports match these filters' : 'No report requests'}
+        </h3>
+        <p className="text-sm text-gray-500">
+          {filtered ? 'Try changing or clearing the filters' : 'Report requests will appear here when created'}
+        </p>
       </div>
     );
   }
