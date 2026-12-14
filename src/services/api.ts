@@ -1199,6 +1199,11 @@ class ApiService {
     return this.get('/reports/filter-options') as any;
   }
 
+  // Emails an existing report to more of the company's saved addresses.
+  async forwardReport(reportId: string, emails: string[], note: string): Promise<{ sent: string[]; failed: { email: string }[] }> {
+    return this.post(`/reports/${reportId}/forward`, { emails, note }) as any;
+  }
+
   async getReportById(reportId: string): Promise<any> {
     // Backend returns report directly, not wrapped in ApiResponse
     return this.get(`/reports/${reportId}`) as any;

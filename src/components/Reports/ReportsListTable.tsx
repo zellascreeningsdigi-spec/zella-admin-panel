@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Trash2, FileText, CheckCircle, Mail } from 'lucide-react';
+import { Eye, Trash2, FileText, CheckCircle, Forward, Mail } from 'lucide-react';
 import { Report } from '@/types/report';
 import { Button } from '@/components/ui/button';
 
@@ -9,6 +9,7 @@ interface ReportsListTableProps {
   filtered?: boolean;
   onViewReport: (report: Report) => void;
   onDeleteReport?: (reportId: string) => void;
+  onForwardReport?: (report: Report) => void;
   currentPage?: number;
   pageSize?: number;
   totalCount?: number;
@@ -20,6 +21,7 @@ const ReportsListTable: React.FC<ReportsListTableProps> = ({
   filtered = false,
   onViewReport,
   onDeleteReport,
+  onForwardReport,
   currentPage = 1,
   pageSize = 10,
   totalCount,
@@ -106,6 +108,7 @@ const ReportsListTable: React.FC<ReportsListTableProps> = ({
                       {(report.requestedEmails || []).map((emailObj, idx) => (
                         <div key={idx} className="truncate max-w-xs">
                           {emailObj.email}
+                          {emailObj.status === 'failed' && <span className="text-red-600"> (failed)</span>}
                           {idx < (report.requestedEmails || []).length - 1 && ', '}
                         </div>
                       ))}
@@ -128,7 +131,7 @@ const ReportsListTable: React.FC<ReportsListTableProps> = ({
                   <div className="text-xs text-gray-500">{report.requestedBy?.name || '—'}</div>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                  <div className="flex items-center justify-end space-x-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -137,6 +140,12 @@ const ReportsListTable: React.FC<ReportsListTableProps> = ({
                       <Eye className="h-4 w-4 mr-1" />
                       View
                     </Button>
+                    {onForwardReport && (
+                      <Button variant="outline" size="sm" onClick={() => onForwardReport(report)}>
+                        <Forward className="h-4 w-4 mr-1" />
+                        Forward
+                      </Button>
+                    )}
                     {onDeleteReport && (
                       <Button
                         variant="outline"

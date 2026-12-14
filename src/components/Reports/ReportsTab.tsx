@@ -12,6 +12,7 @@ import CustomersFilters, { CustomerFilters } from '../Customers/CustomersFilters
 import SendReportDialog from './SendReportDialog';
 import ReportDetailsView from './ReportDetailsView';
 import ReportsListTable from './ReportsListTable';
+import ForwardReportDialog from './ForwardReportDialog';
 import ReportsFilters, { EMPTY_REPORT_FILTERS, hasActiveReportFilters, ReportFilters } from './ReportsFilters';
 
 const ReportsTab: React.FC = () => {
@@ -25,6 +26,7 @@ const ReportsTab: React.FC = () => {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [isSendReportOpen, setIsSendReportOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [forwardingReport, setForwardingReport] = useState<Report | null>(null);
   const [viewMode, setViewMode] = useState<'companies' | 'reports'>('companies');
   const [customersPage, setCustomersPage] = useState(1);
   const [customersTotal, setCustomersTotal] = useState(0);
@@ -399,6 +401,7 @@ const ReportsTab: React.FC = () => {
                 reports={reports}
                 filtered={hasActiveReportFilters(reportFilters)}
                 onViewReport={handleViewReport}
+                onForwardReport={!isCustomer ? setForwardingReport : undefined}
                 onDeleteReport={!isCustomer ? (reportId) => {
                   if (window.confirm('Delete this report request?')) {
                     apiService.deleteReport(reportId).then(() => fetchReports());
@@ -413,6 +416,12 @@ const ReportsTab: React.FC = () => {
           </Card>
         </>
       )}
+
+      <ForwardReportDialog
+        report={forwardingReport}
+        onClose={() => setForwardingReport(null)}
+        onForwarded={fetchReports}
+      />
 
       {/* Send Report Dialog */}
       <SendReportDialog
