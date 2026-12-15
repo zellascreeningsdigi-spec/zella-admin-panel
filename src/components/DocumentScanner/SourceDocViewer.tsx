@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, FileText, Image as ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { docTypeLabel } from './fields';
+import { IntegrityBadge, IntegrityReasons } from './IntegrityBadge';
+import type { DocIntegrity } from './IntegrityBadge';
 
 interface DocUrl {
   docType: string;
@@ -10,6 +12,7 @@ interface DocUrl {
   url: string;
   candidateIndex?: number;
   quality?: { score: number; warnings: string[] } | null;
+  integrity?: DocIntegrity | null;
 }
 
 interface SourceDocViewerProps {
@@ -80,8 +83,9 @@ const SourceDocViewer: React.FC<SourceDocViewerProps> = ({ docs, heightClassName
             {isImage ? <ImageIcon className="h-3.5 w-3.5 text-gray-500 flex-shrink-0" /> : <FileText className="h-3.5 w-3.5 text-gray-500 flex-shrink-0" />}
             <span className="truncate">{current.originalName}</span>
           </div>
-          <div className="text-[11px] text-gray-500">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500">
             {docTypeLabel(current.docType)} · {safeIndex + 1} of {docs.length}
+            <IntegrityBadge integrity={current.integrity} />
           </div>
         </div>
         <a
@@ -94,6 +98,9 @@ const SourceDocViewer: React.FC<SourceDocViewerProps> = ({ docs, heightClassName
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </header>
+      {current.integrity && current.integrity.signals.length > 0 && (
+        <IntegrityReasons integrity={current.integrity} className="border-b bg-white px-3 py-2" />
+      )}
 
       <div className="flex-1 bg-gray-100 overflow-auto">
         {isImage ? (

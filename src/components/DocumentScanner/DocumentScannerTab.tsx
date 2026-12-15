@@ -8,6 +8,7 @@ import ScanProgress, { ScanJobSnapshot } from './ScanProgress';
 import ReviewForm, { ReviewedCandidate } from './ReviewForm';
 import ExcelChooser from './ExcelChooser';
 import ExcelLibrary from './ExcelLibrary';
+import SuspiciousListPanel from './SuspiciousListPanel';
 
 type Stage = 'upload' | 'scanning' | 'review' | 'done';
 
@@ -110,6 +111,8 @@ const DocumentScannerTab: React.FC = () => {
           </p>
         </div>
       </div>
+
+      <SuspiciousListPanel />
 
       <Tabs defaultValue="scan" className="w-full">
         <TabsList>

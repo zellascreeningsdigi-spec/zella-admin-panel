@@ -13,6 +13,7 @@ import {
 } from './fields';
 import type { ScanJobSnapshot } from './ScanProgress';
 import SourceDocViewer from './SourceDocViewer';
+import { IntegrityBadge, IntegrityReasons, InstitutionFlags } from './IntegrityBadge';
 import ExcelRowPreview from './ExcelRowPreview';
 import apiService from '@/services/api';
 
@@ -358,6 +359,12 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
         {candidates.map((c, cIdx) => {
           if (c.deleted) return null;
           const cardDocs = docUrls.filter(d => (d.candidateIndex ?? 0) === c.index);
+          const scanned = job.result?.candidates?.find(x => x.index === c.index);
+          const institutionFlags = scanned?.institutionFlags || null;
+          const institutionCheck = scanned?.institutionCheck || null;
+          const redDocs = cardDocs.filter(d => d.integrity?.level === 'red').length;
+          const amberDocs = cardDocs.filter(d => d.integrity?.level === 'amber').length;
+          const instRed = !!institutionFlags?.some(f => f.level === 'red');
           const filledCount = countFilled(c);
           const name = candidateDisplayName(c.fields, c.index);
           const liveEmployments = c.employments.filter(e => !e.deleted);
@@ -366,7 +373,7 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
               key={c.index}
               className={`bg-white border rounded-lg ${c.skipped ? 'opacity-60' : ''} ${c.error ? 'border-red-300' : ''}`}
             >
-              <header className="flex items-center gap-3 p-3 cursor-pointer" onClick={() => toggleExpanded(cIdx)}>
+              <header className="flex flex-wrap items-center gap-3 p-3 cursor-pointer" onClick={() => toggleExpanded(cIdx)}>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -376,7 +383,7 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
                 >
                   {c.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                 </Button>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-[12rem]">
                   <div className="text-sm font-semibold text-gray-900 truncate">
                     {name}
                     <span className="ml-2 text-xs font-normal text-gray-500">
@@ -389,6 +396,17 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
                       : <>{filledCount} field{filledCount === 1 ? '' : 's'} extracted · {cardDocs.length} source doc{cardDocs.length === 1 ? '' : 's'}</>
                     }
                   </div>
+                  {(redDocs > 0 || amberDocs > 0 || (institutionFlags?.length ?? 0) > 0) && (
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-medium">
+                      {redDocs > 0 && <span className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-red-700">{redDocs} document{redDocs > 1 ? 's' : ''}: possible tampering</span>}
+                      {amberDocs > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-amber-800">{amberDocs} document{amberDocs > 1 ? 's' : ''} to check</span>}
+                      {(institutionFlags?.length ?? 0) > 0 && (
+                        <span className={`rounded border px-1.5 py-0.5 ${instRed ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                          {instRed ? 'Suspicious institution' : 'Institution to check'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <Button
@@ -429,6 +447,7 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
               {c.expanded && (
                 <div className={`border-t p-4 grid gap-6 ${c.compareOpen ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1 lg:grid-cols-[1fr_240px]'}`}>
                   <div className="space-y-4">
+                    <InstitutionFlags flags={institutionFlags} status={institutionCheck} />
                     {c.error ? (
                       <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">
                         OpenAI extraction failed for this candidate. The source docs are still available below. You can remove this card or rescan from scratch.
@@ -625,6 +644,10 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
                             <div className="mt-1 flex items-center justify-between text-xs">
                               <span className="truncate text-gray-700">{d.originalName}</span>
                               <ExternalLink className="h-3 w-3 text-gray-400 flex-shrink-0" />
+                            </div>
+                            <div className="mt-1">
+                              <IntegrityBadge integrity={d.integrity} />
+                              <IntegrityReasons integrity={d.integrity} className="mt-1" />
                             </div>
                             <div className="flex items-center justify-between text-[10px] text-gray-500">
                               <span>{docTypeLabel(d.docType)}</span>

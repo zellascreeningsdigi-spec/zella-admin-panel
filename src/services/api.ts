@@ -1,3 +1,5 @@
+import type { DocIntegrity, InstitutionFlag } from '@/components/DocumentScanner/IntegrityBadge';
+
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
 interface ApiResponse<T = any> {
@@ -1985,11 +1987,29 @@ class ApiService {
     return data;
   }
 
+  async getSuspiciousList(): Promise<ApiResponse<{ list: { fileName: string; count: number; uploadedAt: string; uploadedBy: string | null } | null }>> {
+    return this.get('/document-scanner/suspicious-list');
+  }
+
+  // Replaces the suspicious-institutions list (super-admin only).
+  async uploadSuspiciousList(file: File): Promise<{ list: { fileName: string; count: number; uploadedAt: string; uploadedBy: string | null } }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await fetch(`${API_BASE_URL}/document-scanner/suspicious-list`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || 'Failed to upload the list.');
+    return data.data;
+  }
+
   async getScanJob(jobId: string): Promise<ApiResponse<{
     jobId: string;
     status: 'queued' | 'running' | 'done' | 'failed';
     progress: { total: number; done: number; failed: number; phase: string };
-    docs: Array<{ docType: string; originalName: string; mime: string; pageCount: number; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; error: string | null }>;
+    docs: Array<{ docType: string; originalName: string; mime: string; pageCount: number; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; integrity?: DocIntegrity | null; error: string | null }>;
     result?: {
       fields: Record<string, string | null> | null;
       provenance: Record<string, string | null> | null;
@@ -2001,11 +2021,12 @@ class ApiService {
         confidence?: Record<string, 'high' | 'low'>;
         error: string | null;
         tokenUsage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+        institutionFlags?: InstitutionFlag[] | null; institutionCheck?: 'done' | 'no_list' | 'error' | null;
       }>;
     };
     tokenUsage?: { promptTokens: number; completionTokens: number; totalTokens: number };
     error?: string | null;
-    docUrls?: Array<{ docType: string; originalName: string; mime: string; url: string; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null }>;
+    docUrls?: Array<{ docType: string; originalName: string; mime: string; url: string; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; integrity?: DocIntegrity | null }>;
   }>> {
     return this.get(`/document-scanner/scan-jobs/${jobId}`);
   }

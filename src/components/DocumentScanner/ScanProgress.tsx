@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, XCircle, Loader2, AlertTriangle } from 'lucide-react';
 import apiService from '@/services/api';
 import { docTypeLabel } from './fields';
+import type { DocIntegrity, InstitutionFlag } from './IntegrityBadge';
 
 export interface ScanJobSnapshot {
   jobId: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   progress: { total: number; done: number; failed: number; phase: string };
-  docs: Array<{ docType: string; originalName: string; mime: string; pageCount: number; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; error: string | null }>;
+  docs: Array<{ docType: string; originalName: string; mime: string; pageCount: number; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; integrity?: DocIntegrity | null; error: string | null }>;
   result?: {
     fields: Record<string, string | null> | null;
     provenance: Record<string, string | null> | null;
@@ -19,11 +20,12 @@ export interface ScanJobSnapshot {
       confidence?: Record<string, 'high' | 'low'>;
       error: string | null;
       tokenUsage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+      institutionFlags?: InstitutionFlag[] | null; institutionCheck?: 'done' | 'no_list' | 'error' | null;
     }>;
   };
   tokenUsage?: { promptTokens: number; completionTokens: number; totalTokens: number };
   error?: string | null;
-  docUrls?: Array<{ docType: string; originalName: string; mime: string; url: string; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null }>;
+  docUrls?: Array<{ docType: string; originalName: string; mime: string; url: string; candidateIndex?: number; quality?: { score: number; warnings: string[] } | null; integrity?: DocIntegrity | null }>;
 }
 
 interface ScanProgressProps {
