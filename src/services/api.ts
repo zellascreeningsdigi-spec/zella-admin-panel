@@ -2,6 +2,33 @@ import type { DocIntegrity, InstitutionFlag } from '@/components/DocumentScanner
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
+// ---------------- company contracts ----------------
+export interface ContractPlaceholder { name: string; label: string }
+export interface ContractTemplateInfo {
+  id: string;
+  scope: 'global' | 'company';
+  customerId: string | null;
+  format: 'docx' | 'pdf';
+  fileName: string;
+  version: number;
+  updatedAt: string;
+  updatedBy: string | null;
+  versions: Array<{ version: number; source: 'upload' | 'editor'; savedAt: string }>;
+}
+export interface SentContract {
+  id: string;
+  contractNumber: string;
+  customerId: string;
+  companyName: string;
+  template: { scope: 'global' | 'company'; version: number; format: 'docx' | 'pdf'; fileName: string };
+  recipients: string[];
+  cc: string[];
+  sentAt: string;
+  sentBy: string;
+  status: 'signed' | 'unsigned';
+  signedCopy: { originalName: string; uploadedAt: string; uploadedBy: string } | null;
+}
+
 interface ApiResponse<T = any> {
   success: boolean;
   data?: T;
@@ -813,13 +840,86 @@ class ApiService {
     return this.post('/vendors/agreement/sign', { signedName, version });
   }
 
+  // ---------------- company contracts ----------------
+  async getContractSettings(): Promise<ApiResponse<{ editorAvailable: boolean; placeholders: ContractPlaceholder[] }>> {
+    return this.get('/contracts/settings');
+  }
+
+  async getGlobalContractTemplate(): Promise<ApiResponse<{ template: ContractTemplateInfo | null }>> {
+    return this.get('/contracts/templates/global');
+  }
+
+  async getCompanyContractTemplates(customerId: string): Promise<ApiResponse<{ company: ContractTemplateInfo | null; global: ContractTemplateInfo | null; uses: 'company' | 'global' | null }>> {
+    return this.get(`/contracts/templates/company/${customerId}`);
+  }
+
+  private async uploadFileTo<T>(endpoint: string, file: File, fallback: string): Promise<T> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || fallback);
+    return data as T;
+  }
+
+  // Upload the global template (no customerId) or a company's own template.
+  async uploadContractTemplate(file: File, customerId?: string): Promise<{ data: { template: ContractTemplateInfo; blanks: string[] } }> {
+    return this.uploadFileTo(customerId ? `/contracts/templates/company/${customerId}` : '/contracts/templates/global', file, 'Failed to upload the template.');
+  }
+
+  async removeCompanyContractTemplate(customerId: string): Promise<ApiResponse<void>> {
+    return this.delete(`/contracts/templates/company/${customerId}`);
+  }
+
+  async getContractTemplateEditor(templateId: string): Promise<ApiResponse<{ config: Record<string, any>; scriptUrl: string; version: number }>> {
+    return this.get(`/contracts/templates/${templateId}/editor`);
+  }
+
+  async downloadContractTemplate(templateId: string): Promise<Blob> {
+    return this.fetchPdf(`/contracts/templates/${templateId}/file`);
+  }
+
+  async getContractPreview(customerId: string): Promise<Blob> {
+    return this.fetchPdf(`/contracts/preview/${customerId}`);
+  }
+
+  async sendContract(customerId: string, body: { to: string[]; cc: string[]; message: string }): Promise<ApiResponse<{ contract: { _id: string; contractNumber: string } }>> {
+    return this.post(`/contracts/send/${customerId}`, body);
+  }
+
+  async getContracts(params: { customerId?: string; status?: 'signed' | 'unsigned' | ''; page?: number; limit?: number } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
+    return this.get(`/contracts${q.toString() ? `?${q}` : ''}`);
+  }
+
+  async getContractPdf(contractId: string): Promise<Blob> {
+    return this.fetchPdf(`/contracts/${contractId}/pdf`);
+  }
+
+  async getSignedContractCopy(contractId: string): Promise<Blob> {
+    return this.fetchPdf(`/contracts/${contractId}/signed-copy`);
+  }
+
+  async uploadSignedContract(contractId: string, file: File): Promise<{ message: string }> {
+    return this.uploadFileTo(`/contracts/${contractId}/signed-copy`, file, 'Failed to upload the signed copy.');
+  }
+
+  async removeSignedContract(contractId: string): Promise<ApiResponse<void>> {
+    return this.delete(`/contracts/${contractId}/signed-copy`);
+  }
+
   private async fetchPdf(endpoint: string): Promise<Blob> {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      throw new Error(data.message || 'Failed to load the agreement.');
+      throw new Error(data.message || 'Failed to load the file.');
     }
     return response.blob();
   }

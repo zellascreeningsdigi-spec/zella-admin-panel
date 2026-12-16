@@ -17,6 +17,7 @@ import VendorsTab from '@/components/Vendors/VendorsTab';
 import VendorCasesTab from '@/components/Vendors/VendorCasesTab';
 import VendorTeamTab from '@/components/Vendors/VendorTeamTab';
 import VendorAnalyticsTab from '@/components/Vendors/VendorAnalyticsTab';
+import ContractsTab from '@/components/Contracts/ContractsTab';
 import TrackerTab from '@/components/Tracker/TrackerTab';
 
 const Dashboard: React.FC = () => {
@@ -87,6 +88,8 @@ const Dashboard: React.FC = () => {
         return <ReportsTab />;
       case 'audit-logs':
         return user?.role === 'super-admin' ? <AuditLogTab /> : <DashboardOverview />;
+      case 'contracts':
+        return user?.role === 'super-admin' ? <ContractsTab /> : <DashboardOverview />;
       case 'vendors':
         return user?.role === 'super-admin' ? <VendorsTab /> : <DashboardOverview />;
       case 'vendor-analytics':

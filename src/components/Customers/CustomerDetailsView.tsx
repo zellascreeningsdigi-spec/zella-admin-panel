@@ -6,6 +6,8 @@ import { ArrowLeft, Edit, Mail, Calendar, Send, Download } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import DocumentsSection from './DocumentsSection';
 import SendEmailModal from './SendEmailModal';
+import CompanyContractSection from '@/components/Contracts/CompanyContractSection';
+import { useAuth } from '@/contexts/AuthContext';
 
 
 interface CustomerDetailsViewProps {
@@ -19,6 +21,7 @@ const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   onBack,
   onEdit
 }) => {
+  const { user } = useAuth();
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -220,6 +223,11 @@ const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           </CardContent>
         </Card>
       </div>
+
+      {/* Contract: super admins only */}
+      {user?.role === 'super-admin' && customerId && (
+        <CompanyContractSection customerId={customerId} companyName={customer.companyName} emails={customer.emails || []} />
+      )}
 
       {/* Documents Section */}
       <DocumentsSection
