@@ -24,6 +24,10 @@ export interface SentContract {
   recipients: string[];
   cc: string[];
   sentAt: string;
+  /** The day the contract ends, YYYY-MM-DD. */
+  endDate: string | null;
+  /** Days from today (India) to the end date; negative once it has passed. */
+  daysLeft: number | null;
   sentBy: string;
   status: 'signed' | 'unsigned';
   signedCopy: { originalName: string; uploadedAt: string; uploadedBy: string } | null;
@@ -883,18 +887,22 @@ class ApiService {
     return this.fetchPdf(`/contracts/templates/${templateId}/file`);
   }
 
-  async getContractPreview(customerId: string): Promise<Blob> {
-    return this.fetchPdf(`/contracts/preview/${customerId}`);
+  async getContractPreview(customerId: string, endDate?: string): Promise<Blob> {
+    return this.fetchPdf(`/contracts/preview/${customerId}${endDate ? `?endDate=${encodeURIComponent(endDate)}` : ''}`);
   }
 
-  async sendContract(customerId: string, body: { to: string[]; cc: string[]; message: string }): Promise<ApiResponse<{ contract: { _id: string; contractNumber: string } }>> {
+  async sendContract(customerId: string, body: { to: string[]; cc: string[]; message: string; endDate: string }): Promise<ApiResponse<{ contract: { _id: string; contractNumber: string } }>> {
     return this.post(`/contracts/send/${customerId}`, body);
   }
 
-  async getContracts(params: { customerId?: string; status?: 'signed' | 'unsigned' | ''; page?: number; limit?: number } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
+  async getContracts(params: { customerId?: string; status?: 'signed' | 'unsigned' | ''; ending?: 'soon' | 'ended' | ''; sort?: 'endDate' | ''; page?: number; limit?: number } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
     return this.get(`/contracts${q.toString() ? `?${q}` : ''}`);
+  }
+
+  async updateContractEndDate(contractId: string, endDate: string): Promise<ApiResponse<{ endDate: string; daysLeft: number }>> {
+    return this.patch(`/contracts/${contractId}/end-date`, { endDate });
   }
 
   async getContractPdf(contractId: string): Promise<Blob> {

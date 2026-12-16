@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import apiService from '@/services/api';
-import { openBlob } from './openBlob';
+import { formatDay, openBlob, todayYmd, yearsFromToday } from './openBlob';
 
 interface Props {
   open: boolean;
@@ -24,17 +24,18 @@ const SendContractDialog: React.FC<Props> = ({ open, onOpenChange, customerId, c
   const [to, setTo] = useState('');
   const [cc, setCc] = useState('');
   const [message, setMessage] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [sending, setSending] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open) { setTo(defaultEmails.join(', ')); setCc(''); setMessage(''); setError(''); }
+    if (open) { setTo(defaultEmails.join(', ')); setCc(''); setMessage(''); setEndDate(yearsFromToday(1)); setError(''); }
   }, [open, defaultEmails]);
 
   const preview = async () => {
     setPreviewing(true); setError('');
-    try { openBlob(await apiService.getContractPreview(customerId), `${companyName} contract preview.pdf`); }
+    try { openBlob(await apiService.getContractPreview(customerId, endDate || undefined), `${companyName} contract preview.pdf`); }
     catch (e: any) { setError(e.message || 'Could not make the preview.'); }
     finally { setPreviewing(false); }
   };
@@ -42,9 +43,11 @@ const SendContractDialog: React.FC<Props> = ({ open, onOpenChange, customerId, c
   const send = async () => {
     setError('');
     if (!split(to).length) { setError('Please enter at least one recipient.'); return; }
+    if (!endDate) { setError('Please choose the contract end date.'); return; }
+    if (endDate < todayYmd()) { setError('The end date cannot be in the past.'); return; }
     setSending(true);
     try {
-      const res = await apiService.sendContract(customerId, { to: split(to), cc: split(cc), message });
+      const res = await apiService.sendContract(customerId, { to: split(to), cc: split(cc), message, endDate });
       onSent(res.message || 'Contract sent.');
       onOpenChange(false);
     } catch (e: any) {
@@ -67,6 +70,13 @@ const SendContractDialog: React.FC<Props> = ({ open, onOpenChange, customerId, c
             <Label htmlFor="contract-to">To</Label>
             <Input id="contract-to" value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com, another@company.com" />
             <p className="mt-1 text-xs text-gray-500">Separate several addresses with commas.</p>
+          </div>
+          <div>
+            <Label htmlFor="contract-end">Contract end date</Label>
+            <Input id="contract-end" type="date" value={endDate} min={todayYmd()} onChange={(e) => { setEndDate(e.target.value); setError(''); }} className="w-48" />
+            <p className="mt-1 text-xs text-gray-500">
+              {endDate ? `Ends ${formatDay(endDate)}. ` : ''}Shown on the contract list, and filled in wherever the template has {'{{end_date}}'}.
+            </p>
           </div>
           <div>
             <Label htmlFor="contract-cc">CC (optional)</Label>

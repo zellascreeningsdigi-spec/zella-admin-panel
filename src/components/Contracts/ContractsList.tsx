@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FileCheck2, FileText, Loader2, Undo2, Upload } from 'lucide-react';
+import { CalendarClock, FileCheck2, FileText, Loader2, Undo2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import apiService, { SentContract } from '@/services/api';
-import { formatDateTime, openBlob } from './openBlob';
+import { endDateStatus, formatDateTime, formatDay, openBlob, todayYmd } from './openBlob';
+
+const TONES = {
+  red: 'bg-red-100 text-red-800',
+  amber: 'bg-orange-100 text-orange-800',
+  green: 'bg-gray-100 text-gray-700',
+  gray: 'bg-gray-100 text-gray-500'
+};
 
 interface Props {
   customerId?: string;
@@ -16,6 +23,9 @@ const PAGE = 25;
 // back outside the system; uploading it marks the contract signed.
 const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const [status, setStatus] = useState<'' | 'signed' | 'unsigned'>('');
+  const [ending, setEnding] = useState<'' | 'soon' | 'ended'>('');
+  const [sort, setSort] = useState<'' | 'endDate'>('');
+  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<SentContract[]>([]);
   const [total, setTotal] = useState(0);
@@ -30,13 +40,13 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const res = await apiService.getContracts({ customerId, status, page, limit: PAGE });
+      const res = await apiService.getContracts({ customerId, status, ending, sort, page, limit: PAGE });
       setRows(res.data?.contracts || []);
       setTotal(res.data?.total || 0);
     } catch (e: any) {
       setError(e.message || 'Could not load the contracts.');
     } finally { setLoading(false); }
-  }, [customerId, status, page]);
+  }, [customerId, status, ending, sort, page]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -54,7 +64,15 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
     act(c, async () => { const r = await apiService.uploadSignedContract(c.id, file); await load(); return r.message; });
   };
 
+  const saveEndDate = (c: SentContract) => {
+    const value = editing?.value || '';
+    if (!value) { setError('Please choose the end date.'); return; }
+    if (value < todayYmd()) { setError('The end date cannot be in the past.'); return; }
+    act(c, async () => { const r = await apiService.updateContractEndDate(c.id, value); setEditing(null); await load(); return r.message; });
+  };
+
   const pages = Math.max(1, Math.ceil(total / PAGE));
+  const empty = status || ending ? 'No contracts match these filters.' : 'No contracts have been sent yet.';
   return (
     <div className="rounded-lg border bg-white">
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
@@ -66,6 +84,19 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
           <option value="unsigned">Unsigned</option>
           <option value="signed">Signed</option>
         </select>
+        <label className="text-sm text-gray-600" htmlFor={`contract-ending-${customerId || 'all'}`}>Ending</label>
+        <select id={`contract-ending-${customerId || 'all'}`} value={ending} onChange={(e) => { setEnding(e.target.value as any); setPage(1); }}
+          className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+          <option value="">Any time</option>
+          <option value="soon">Within 30 days</option>
+          <option value="ended">Already ended</option>
+        </select>
+        <label className="text-sm text-gray-600" htmlFor={`contract-sort-${customerId || 'all'}`}>Sort</label>
+        <select id={`contract-sort-${customerId || 'all'}`} value={sort} onChange={(e) => { setSort(e.target.value as any); setPage(1); }}
+          className="rounded-md border border-gray-300 px-2 py-1 text-sm">
+          <option value="">Newest sent</option>
+          <option value="endDate">Ending soonest</option>
+        </select>
       </div>
       {note && <div className="border-b bg-green-50 px-3 py-2 text-sm text-green-800">{note}</div>}
       {error && <div className="border-b bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
@@ -74,10 +105,10 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
       {loading ? (
         <div className="flex items-center justify-center p-6 text-sm text-gray-500"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading…</div>
       ) : !rows.length ? (
-        <div className="p-6 text-center text-sm text-gray-500">{status ? `No ${status} contracts.` : 'No contracts have been sent yet.'}</div>
+        <div className="p-6 text-center text-sm text-gray-500">{empty}</div>
       ) : (
         <ul className="divide-y">
-          {rows.map((c) => (
+          {rows.map((c) => { const ends = endDateStatus(c.daysLeft); return (
             <li key={c.id} className="flex flex-wrap items-start gap-3 p-3 text-sm">
               <div className="min-w-[14rem] flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -85,8 +116,24 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                   {c.status === 'signed'
                     ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">Signed</span>
                     : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Unsigned</span>}
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONES[ends.tone]}`}>{ends.text}</span>
                   {!customerId && <span className="text-gray-700">{c.companyName}</span>}
                 </div>
+                {editing?.id === c.id ? (
+                  <div className="my-1 flex flex-wrap items-center gap-2">
+                    <label className="text-xs text-gray-600" htmlFor={`end-${c.id}`}>Ends on</label>
+                    <input id={`end-${c.id}`} type="date" value={editing.value} min={todayYmd()} autoFocus
+                      onChange={(e) => setEditing({ id: c.id, value: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEndDate(c); if (e.key === 'Escape') setEditing(null); }}
+                      className="rounded-md border border-gray-300 px-2 py-0.5 text-sm" />
+                    <Button size="sm" disabled={busyId === c.id} onClick={() => saveEndDate(c)}>Save</Button>
+                    <Button size="sm" variant="ghost" disabled={busyId === c.id} onClick={() => setEditing(null)}>Cancel</Button>
+                  </div>
+                ) : (
+                  <div className="text-xs font-medium text-gray-800">
+                    {c.endDate ? `Ends ${formatDay(c.endDate)}` : 'No end date set'}
+                  </div>
+                )}
                 <div className="text-xs text-gray-600 break-words">
                   Sent {formatDateTime(c.sentAt)}{c.sentBy ? ` by ${c.sentBy}` : ''} to {c.recipients.join(', ')}{c.cc.length ? ` (cc ${c.cc.join(', ')})` : ''}
                 </div>
@@ -96,6 +143,10 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" disabled={busyId === c.id || editing?.id === c.id}
+                  onClick={() => setEditing({ id: c.id, value: c.endDate || '' })} title="Change the end date">
+                  <CalendarClock className="mr-1 h-4 w-4" />{c.endDate ? 'Change end date' : 'Set end date'}
+                </Button>
                 <Button variant="outline" size="sm" disabled={busyId === c.id}
                   onClick={() => act(c, async () => openBlob(await apiService.getContractPdf(c.id), `${c.contractNumber}.pdf`))}>
                   <FileText className="mr-1 h-4 w-4" />Sent PDF
@@ -117,7 +168,7 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                 )}
               </div>
             </li>
-          ))}
+          ); })}
         </ul>
       )}
       {pages > 1 && (
