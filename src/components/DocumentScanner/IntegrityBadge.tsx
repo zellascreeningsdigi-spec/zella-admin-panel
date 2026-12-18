@@ -28,12 +28,23 @@ const STYLES = {
   red: { label: 'Possible tampering', className: 'bg-red-50 text-red-700 border-red-200', Icon: ShieldX },
   amber: { label: 'Please check', className: 'bg-amber-50 text-amber-800 border-amber-200', Icon: ShieldAlert },
   unchecked: { label: "Couldn't be checked", className: 'bg-gray-100 text-gray-600 border-gray-200', Icon: CircleHelp },
-  none: { label: 'No signs of editing found', className: 'bg-white text-gray-500 border-gray-200', Icon: ShieldCheck }
+  // Nothing found and the AI (OpenAI) visual check ran on it.
+  checked: { label: 'Checked · no tampering found', className: 'bg-green-50 text-green-700 border-green-200', Icon: ShieldCheck },
+  // Nothing found, but the AI visual check was off or didn't run.
+  none: { label: 'File checks passed · AI check not run', className: 'bg-white text-gray-500 border-gray-200', Icon: ShieldCheck },
+  // Scanned before the checks existed.
+  missing: { label: 'Not checked', className: 'bg-gray-100 text-gray-600 border-gray-200', Icon: CircleHelp }
 } as const;
 
+/** True when the AI visual check ran on the document and nothing was found. */
+export const isCheckedClean = (integrity?: DocIntegrity | null) =>
+  !!integrity && integrity.level === 'none' && integrity.checks?.visual === 'done';
+
 export const IntegrityBadge: React.FC<{ integrity?: DocIntegrity | null }> = ({ integrity }) => {
-  if (!integrity) return null;
-  const { label, className, Icon } = STYLES[integrity.level] || STYLES.unchecked;
+  const style = !integrity ? STYLES.missing
+    : isCheckedClean(integrity) ? STYLES.checked
+    : STYLES[integrity.level] || STYLES.unchecked;
+  const { label, className, Icon } = style;
   return (
     <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${className}`}>
       <Icon className="h-3 w-3 flex-shrink-0" />

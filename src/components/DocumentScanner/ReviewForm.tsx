@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Save, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, Eye, EyeOff, Trash2, ShieldAlert, Columns2, X, Plus, Briefcase } from 'lucide-react';
+import { Save, ExternalLink, ChevronDown, ChevronRight, AlertTriangle, Eye, EyeOff, Trash2, ShieldAlert, Columns2, X, Plus, Briefcase, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Input } from '@/components/ui/input';
 import {
   FIELD_GROUPS,
@@ -13,7 +14,7 @@ import {
 } from './fields';
 import type { ScanJobSnapshot } from './ScanProgress';
 import SourceDocViewer from './SourceDocViewer';
-import { IntegrityBadge, IntegrityReasons, InstitutionFlags } from './IntegrityBadge';
+import { IntegrityBadge, IntegrityReasons, InstitutionFlags, isCheckedClean } from './IntegrityBadge';
 import ExcelRowPreview from './ExcelRowPreview';
 import apiService from '@/services/api';
 
@@ -62,6 +63,8 @@ interface ReviewFormProps {
   job: ScanJobSnapshot;
   onCommit: (candidates: ReviewedCandidate[]) => void;
   committing: boolean;
+  /** Leave this scan (nothing saved) and go back to the upload step. */
+  onStartNew: () => void;
 }
 
 function buildInitialState(job: ScanJobSnapshot): CandidateState[] {
@@ -186,8 +189,9 @@ function candidateDisplayName(fields: Record<FlatFieldKey, string>, index: numbe
   return name && name.trim() ? name.trim() : `Candidate ${index + 1}`;
 }
 
-const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) => {
+const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing, onStartNew }) => {
   const [candidates, setCandidates] = useState<CandidateState[]>(() => buildInitialState(job));
+  const [confirmNew, setConfirmNew] = useState(false);
   const [excelHeaders, setExcelHeaders] = useState<string[] | null>(null);
   const [fieldKeyToColumn, setFieldKeyToColumn] = useState<Record<string, number> | null>(null);
 
@@ -346,14 +350,25 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={expandAll} disabled={committing}>
+          <Button variant="outline" size="sm" onClick={expandAll} disabled={committing || !visible.length}>
             Expand all
           </Button>
-          <Button variant="outline" size="sm" onClick={collapseAll} disabled={committing}>
+          <Button variant="outline" size="sm" onClick={collapseAll} disabled={committing || !visible.length}>
             Collapse all
+          </Button>
+          <Button variant="outline" size="sm" disabled={committing}
+            onClick={() => (visible.length ? setConfirmNew(true) : onStartNew())}>
+            <RotateCcw className="h-4 w-4 mr-1" />Start a new scan
           </Button>
         </div>
       </div>
+
+      {visible.length === 0 && (
+        <div className="text-center py-10 space-y-3 bg-white border rounded-lg">
+          <p className="text-sm text-gray-600">All candidates from this scan were removed. Nothing has been saved.</p>
+          <Button onClick={onStartNew}><RotateCcw className="h-4 w-4 mr-2" />Start a new scan</Button>
+        </div>
+      )}
 
       <div className="space-y-3">
         {candidates.map((c, cIdx) => {
@@ -364,6 +379,7 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
           const institutionCheck = scanned?.institutionCheck || null;
           const redDocs = cardDocs.filter(d => d.integrity?.level === 'red').length;
           const amberDocs = cardDocs.filter(d => d.integrity?.level === 'amber').length;
+          const allChecked = cardDocs.length > 0 && cardDocs.every(d => isCheckedClean(d.integrity));
           const instRed = !!institutionFlags?.some(f => f.level === 'red');
           const filledCount = countFilled(c);
           const name = candidateDisplayName(c.fields, c.index);
@@ -396,8 +412,9 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
                       : <>{filledCount} field{filledCount === 1 ? '' : 's'} extracted · {cardDocs.length} source doc{cardDocs.length === 1 ? '' : 's'}</>
                     }
                   </div>
-                  {(redDocs > 0 || amberDocs > 0 || (institutionFlags?.length ?? 0) > 0) && (
+                  {(allChecked || redDocs > 0 || amberDocs > 0 || (institutionFlags?.length ?? 0) > 0) && (
                     <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-medium">
+                      {allChecked && <span className="rounded border border-green-200 bg-green-50 px-1.5 py-0.5 text-green-700">{cardDocs.length === 1 ? 'Document checked' : `All ${cardDocs.length} documents checked`} · no tampering found</span>}
                       {redDocs > 0 && <span className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-red-700">{redDocs} document{redDocs > 1 ? 's' : ''}: possible tampering</span>}
                       {amberDocs > 0 && <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-amber-800">{amberDocs} document{amberDocs > 1 ? 's' : ''} to check</span>}
                       {(institutionFlags?.length ?? 0) > 0 && (
@@ -694,6 +711,16 @@ const ReviewForm: React.FC<ReviewFormProps> = ({ job, onCommit, committing }) =>
             : `Save ${committableRowCount} row${committableRowCount === 1 ? '' : 's'} to Excel`}
         </Button>
       </div>
+
+      <ConfirmationDialog
+        open={confirmNew}
+        onOpenChange={setConfirmNew}
+        onConfirm={() => { setConfirmNew(false); onStartNew(); }}
+        title="Start a new scan?"
+        description={`The ${visible.length} candidate${visible.length === 1 ? '' : 's'} from this scan ${visible.length === 1 ? 'has' : 'have'} not been saved to Excel and will be dropped.`}
+        confirmText="Start a new scan"
+        destructive
+      />
     </div>
   );
 };

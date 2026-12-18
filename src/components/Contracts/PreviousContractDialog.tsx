@@ -5,13 +5,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import apiService from '@/services/api';
+import CompanyPicker, { PickedCompany } from './CompanyPicker';
 import { formatDay } from './openBlob';
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  customerId: string;
-  companyName: string;
+  /** Leave out to choose the company in the dialog (Contracts tab). */
+  customerId?: string;
+  companyName?: string;
   onAdded: (message: string) => void;
 }
 
@@ -25,19 +27,24 @@ const PreviousContractDialog: React.FC<Props> = ({ open, onOpenChange, customerI
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [company, setCompany] = useState<{ id: string; companyName: string } | null>(null);
 
   useEffect(() => {
-    if (open) { setFile(null); setEndDate(''); setStartDate(''); setReference(''); setError(''); }
-  }, [open]);
+    if (open) {
+      setFile(null); setEndDate(''); setStartDate(''); setReference(''); setError('');
+      setCompany(customerId ? { id: customerId, companyName: companyName || '' } : null);
+    }
+  }, [open, customerId, companyName]);
 
   const save = async () => {
     setError('');
+    if (!company) return;
     if (!file) { setError('Please choose the contract file.'); return; }
     if (!endDate) { setError('Please choose the contract end date.'); return; }
     if (startDate && startDate > endDate) { setError('The start date is after the end date.'); return; }
     setSaving(true);
     try {
-      const res = await apiService.addPreviousContract(customerId, { file, endDate, startDate: startDate || undefined, reference: reference.trim() || undefined });
+      const res = await apiService.addPreviousContract(company.id, { file, endDate, startDate: startDate || undefined, reference: reference.trim() || undefined });
       onAdded(res.message || 'Previous contract added.');
       onOpenChange(false);
     } catch (e: any) {
@@ -49,12 +56,19 @@ const PreviousContractDialog: React.FC<Props> = ({ open, onOpenChange, customerI
     <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add a previous contract for {companyName}</DialogTitle>
+          <DialogTitle>{company ? `Add a previous contract for ${company.companyName}` : 'Add a previous or ongoing contract'}</DialogTitle>
           <DialogDescription>
             For a contract the company already signed outside this system. It is listed as signed, and its end date is tracked like any other. Nothing is emailed.
           </DialogDescription>
         </DialogHeader>
+        {!company ? <CompanyPicker onPick={(c: PickedCompany) => setCompany({ id: c.id, companyName: c.companyName })} autoFocus /> : (
         <div className="space-y-3">
+          {!customerId && (
+            <div className="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 text-sm">
+              <span>Company: <b>{company.companyName}</b></span>
+              <Button variant="outline" size="sm" onClick={() => setCompany(null)} disabled={saving}>Change company</Button>
+            </div>
+          )}
           <div>
             <Label htmlFor="previous-file">Signed contract</Label>
             <Input id="previous-file" type="file" accept={ACCEPT} onChange={(e) => { setFile(e.target.files?.[0] || null); setError(''); }} />
@@ -77,9 +91,10 @@ const PreviousContractDialog: React.FC<Props> = ({ open, onOpenChange, customerI
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={saving || !company}>
             {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Upload className="mr-1 h-4 w-4" />}{saving ? 'Adding…' : 'Add contract'}
           </Button>
         </DialogFooter>

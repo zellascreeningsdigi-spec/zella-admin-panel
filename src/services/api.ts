@@ -947,7 +947,16 @@ class ApiService {
     return this.delete(`/contracts/${contractId}`);
   }
 
-  async getContracts(params: { customerId?: string; status?: 'signed' | 'unsigned' | ''; ending?: 'soon' | 'ended' | ''; sort?: 'endDate' | ''; page?: number; limit?: number } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
+  async getContracts(params: {
+    customerId?: string; status?: 'signed' | 'unsigned' | ''; ending?: 'soon' | 'ended' | ''; sort?: 'endDate' | '';
+    /** sent: sent from here; uploaded: previous contracts added for tracking. */
+    type?: 'sent' | 'uploaded' | '';
+    /** Part of the company name. */
+    company?: string;
+    /** Date range (YYYY-MM-DD, both days included) on the end date or the sent / start date. */
+    dateField?: 'endDate' | 'sentAt'; from?: string; to?: string;
+    page?: number; limit?: number;
+  } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)); });
     return this.get(`/contracts${q.toString() ? `?${q}` : ''}`);

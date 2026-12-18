@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileSignature, Send } from 'lucide-react';
+import { FilePlus2, FileSignature, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import apiService, { ContractPlaceholder, ContractTemplateInfo } from '@/services/api';
 import TemplateCard from './TemplateCard';
 import ContractsList from './ContractsList';
 import SendContractDialog from './SendContractDialog';
+import PreviousContractDialog from './PreviousContractDialog';
 
 // Contracts page (super admins only): the global template, sending to any
 // company, and every contract, signed or not. Company templates and
@@ -15,6 +16,7 @@ const ContractsTab: React.FC = () => {
   const [editorAvailable, setEditorAvailable] = useState(false);
   const [error, setError] = useState('');
   const [sendOpen, setSendOpen] = useState(false);
+  const [previousOpen, setPreviousOpen] = useState(false);
   const [note, setNote] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -33,13 +35,16 @@ const ContractsTab: React.FC = () => {
       <div className="flex items-start gap-3">
         <div className="rounded-lg bg-blue-50 p-2"><FileSignature className="h-6 w-6 text-blue-600" /></div>
         <div className="flex-1">
-          <h1 className="text-2xl font-bold text-gray-900">Contracts</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Contracts / Agreements</h1>
           <p className="text-sm text-gray-600">
             The global template is used for every company unless the company has its own template (set on the company's page in Datahub).
-            Contracts are sent as PDFs; upload the signed copy when it comes back.
+            Contracts are sent as PDFs; upload the signed copy when it comes back. Agreements a company already has can be added as previous contracts, so every end date is tracked here.
           </p>
         </div>
-        <Button onClick={() => { setNote(''); setSendOpen(true); }}><Send className="mr-2 h-4 w-4" />Send contract</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => { setNote(''); setPreviousOpen(true); }}><FilePlus2 className="mr-2 h-4 w-4" />Add previous contract</Button>
+          <Button onClick={() => { setNote(''); setSendOpen(true); }}><Send className="mr-2 h-4 w-4" />Send contract</Button>
+        </div>
       </div>
       {note && <div className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{note}</div>}
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -57,6 +62,7 @@ const ContractsTab: React.FC = () => {
         </div>
       )}
       <ContractsList refreshKey={refreshKey} />
+      <PreviousContractDialog open={previousOpen} onOpenChange={setPreviousOpen} onAdded={(m) => { setNote(m); setRefreshKey((k) => k + 1); }} />
       <SendContractDialog open={sendOpen} onOpenChange={setSendOpen} onSent={(m) => { setNote(m); setRefreshKey((k) => k + 1); }} />
     </div>
   );

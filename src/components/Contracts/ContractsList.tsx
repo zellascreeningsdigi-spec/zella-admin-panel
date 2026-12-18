@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarClock, FileCheck2, FileText, Loader2, Trash2, Undo2, Upload } from 'lucide-react';
+import { CalendarClock, FileCheck2, FileText, Loader2, Search, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import apiService, { SentContract } from '@/services/api';
@@ -25,6 +25,12 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const [status, setStatus] = useState<'' | 'signed' | 'unsigned'>('');
   const [ending, setEnding] = useState<'' | 'soon' | 'ended'>('');
   const [sort, setSort] = useState<'' | 'endDate'>('');
+  const [type, setType] = useState<'' | 'sent' | 'uploaded'>('');
+  const [companyInput, setCompanyInput] = useState('');
+  const [company, setCompany] = useState('');
+  const [dateField, setDateField] = useState<'endDate' | 'sentAt'>('endDate');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<SentContract[]>([]);
@@ -38,16 +44,26 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const input = useRef<HTMLInputElement>(null);
   const uploadFor = useRef<SentContract | null>(null);
 
+  // Search as you type, once typing pauses.
+  useEffect(() => {
+    const t = setTimeout(() => { setCompany(companyInput.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [companyInput]);
+
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const res = await apiService.getContracts({ customerId, status, ending, sort, page, limit: PAGE });
+      const res = await apiService.getContracts({
+        customerId, status, ending, sort, type, company: customerId ? undefined : company,
+        ...(from || to ? { dateField, from: from || undefined, to: to || undefined } : {}),
+        page, limit: PAGE,
+      });
       setRows(res.data?.contracts || []);
       setTotal(res.data?.total || 0);
     } catch (e: any) {
       setError(e.message || 'Could not load the contracts.');
     } finally { setLoading(false); }
-  }, [customerId, status, ending, sort, page]);
+  }, [customerId, status, ending, sort, type, company, dateField, from, to, page]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -73,7 +89,11 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   };
 
   const pages = Math.max(1, Math.ceil(total / PAGE));
-  const empty = status || ending ? 'No contracts match these filters.' : 'No contracts have been sent yet.';
+  const filtered = !!(status || ending || type || company || from || to);
+  const empty = filtered ? 'No contracts match these filters.' : 'No contracts yet.';
+  const clearFilters = () => { setStatus(''); setEnding(''); setType(''); setCompanyInput(''); setCompany(''); setFrom(''); setTo(''); setPage(1); };
+  const sel = 'rounded-md border border-gray-300 px-2 py-1 text-sm';
+  const fid = (n: string) => `contract-${n}-${customerId || 'all'}`;
   return (
     <div className="rounded-lg border bg-white">
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
@@ -98,6 +118,33 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
           <option value="">Newest sent</option>
           <option value="endDate">Ending soonest</option>
         </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-b bg-gray-50 px-3 py-2">
+        {!customerId && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1.5 h-4 w-4 text-gray-400" />
+            <input id={fid('company')} aria-label="Company name" value={companyInput} onChange={(e) => setCompanyInput(e.target.value)}
+              placeholder="Company name" className={`${sel} w-52 pl-7`} />
+          </div>
+        )}
+        <label className="text-sm text-gray-600" htmlFor={fid('type')}>Type</label>
+        <select id={fid('type')} value={type} onChange={(e) => { setType(e.target.value as any); setPage(1); }} className={sel}>
+          <option value="">All</option>
+          <option value="sent">Sent from here</option>
+          <option value="uploaded">Previous / ongoing</option>
+        </select>
+        <label className="sr-only" htmlFor={fid('datefield')}>Date</label>
+        <select id={fid('datefield')} value={dateField} onChange={(e) => { setDateField(e.target.value as any); setPage(1); }} className={sel}>
+          <option value="endDate">End date</option>
+          <option value="sentAt">Sent / start date</option>
+        </select>
+        <label className="text-sm text-gray-600" htmlFor={fid('from')}>from</label>
+        <input id={fid('from')} type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(1); }} className={sel} />
+        <label className="text-sm text-gray-600" htmlFor={fid('to')}>to</label>
+        <input id={fid('to')} type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(1); }} className={sel} />
+        {filtered && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}><X className="mr-1 h-4 w-4" />Clear filters</Button>
+        )}
       </div>
       {note && <div className="border-b bg-green-50 px-3 py-2 text-sm text-green-800">{note}</div>}
       {error && <div className="border-b bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}

@@ -141,6 +141,7 @@ const DocumentScannerTab: React.FC = () => {
               job={completedJob}
               onCommit={handleReviewCommit}
               committing={committing}
+              onStartNew={resetForNext}
             />
           )}
 

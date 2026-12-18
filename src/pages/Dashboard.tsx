@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import Sidebar from '@/components/Layout/Sidebar';
 import Header from '@/components/Layout/Header';
@@ -20,16 +20,44 @@ import VendorAnalyticsTab from '@/components/Vendors/VendorAnalyticsTab';
 import ContractsTab from '@/components/Contracts/ContractsTab';
 import TrackerTab from '@/components/Tracker/TrackerTab';
 
+// The open page is remembered for this browser tab (per user), so a refresh
+// comes back to it instead of the dashboard.
+const savedTabKey = (u: any) => `zella.activeTab.${u?.id || u?._id || u?.email || ''}`;
+// Pages that need details passed from another page can't be restored alone.
+const NOT_RESTORED = ['company-details'];
+const readSavedTab = (u: any) => {
+  try { const t = sessionStorage.getItem(savedTabKey(u)); return t && !NOT_RESTORED.includes(t) ? t : null; } catch { return null; }
+};
+// Saved only when the page really changes (never on load), so a reload can't
+// overwrite the remembered page with the default one.
+const saveTab = (u: any, tab: string) => {
+  if (!u) return;
+  try { sessionStorage.setItem(savedTabKey(u), tab); } catch { /* storage unavailable: nothing to remember */ }
+};
+
 const Dashboard: React.FC = () => {
   const { user, loading } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('dashboard');
+
+  // Picking a page in the sidebar drops any page another screen asked for,
+  // so a refresh doesn't jump back to that one.
+  const changeTab = (tab: string) => {
+    setActiveTab(tab);
+    saveTab(user, tab);
+    if (location.state?.activeTab) navigate(location.pathname, { replace: true, state: null });
+  };
   const [casesPageIndex, setCasesPageIndex] = useState<number | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
+    const saved = user ? readSavedTab(user) : null;
     if (location.state?.activeTab) {
       setActiveTab(location.state.activeTab);
+      saveTab(user, location.state.activeTab);
+    } else if (saved) {
+      setActiveTab(saved);
     } else if (user?.role === 'customer') {
       // Customer users should default to the customers tab
       setActiveTab('datahub');
@@ -59,7 +87,7 @@ const Dashboard: React.FC = () => {
   const renderContent = () => {
     // Check if we're viewing company details
     if (activeTab === 'company-details') {
-      return <CompanyDetailsTab onBack={() => setActiveTab('reports')} />;
+      return <CompanyDetailsTab onBack={() => changeTab('reports')} />;
     }
 
     switch (activeTab) {
@@ -113,7 +141,7 @@ const Dashboard: React.FC = () => {
     <div className="flex h-screen bg-gray-50 overflow-hidden">
       <Sidebar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={changeTab}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
