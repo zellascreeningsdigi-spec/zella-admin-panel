@@ -31,6 +31,31 @@ export interface SentContract {
   sentBy: string;
   status: 'signed' | 'unsigned';
   signedCopy: { originalName: string; uploadedAt: string; uploadedBy: string } | null;
+  /** 'uploaded': a contract the company already had, added for tracking. */
+  source: 'sent' | 'uploaded';
+  reference: string;
+  /** YYYY-MM-DD, set on uploaded previous contracts when known. */
+  startDate: string | null;
+  fileName?: string;
+  fileType?: string;
+}
+/** One {{key}} of the template, with the value it will be sent with. */
+export interface ContractField {
+  key: string;
+  label: string;
+  /** auto: filled in when sending; company: from the company record; typed: entered when sending. */
+  kind: 'auto' | 'company' | 'typed';
+  value: string;
+  /** For company fields whose remembered value differs from the company record. */
+  recordValue?: string;
+}
+export interface ContractSendForm {
+  uses: 'company' | 'global' | null;
+  format: 'docx' | 'pdf' | null;
+  fields: ContractField[];
+  /** {{…}} text in the template that is not a valid key, so it stays as typed. */
+  warnings: string[];
+  defaultEndDate: string;
 }
 
 interface ApiResponse<T = any> {
@@ -887,12 +912,39 @@ class ApiService {
     return this.fetchPdf(`/contracts/templates/${templateId}/file`);
   }
 
-  async getContractPreview(customerId: string, endDate?: string): Promise<Blob> {
-    return this.fetchPdf(`/contracts/preview/${customerId}${endDate ? `?endDate=${encodeURIComponent(endDate)}` : ''}`);
+  async getContractSendForm(customerId: string): Promise<ApiResponse<ContractSendForm>> {
+    return this.get(`/contracts/send-form/${customerId}`);
   }
 
-  async sendContract(customerId: string, body: { to: string[]; cc: string[]; message: string; endDate: string }): Promise<ApiResponse<{ contract: { _id: string; contractNumber: string } }>> {
+  // The contract as it would be sent, with these values (empty ones shown as [Label]).
+  async getContractPreview(customerId: string, body: { values: Record<string, string>; endDate?: string }): Promise<Blob> {
+    return this.fetchPdf(`/contracts/preview/${customerId}`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async sendContract(customerId: string, body: { to: string[]; cc: string[]; message: string; endDate: string; values: Record<string, string> }): Promise<ApiResponse<{ contract: { _id: string; contractNumber: string } }>> {
     return this.post(`/contracts/send/${customerId}`, body);
+  }
+
+  // A contract the company already has (signed before this system), for tracking.
+  async addPreviousContract(customerId: string, body: { file: File; endDate: string; startDate?: string; reference?: string }): Promise<{ message: string }> {
+    const formData = new FormData();
+    formData.append('endDate', body.endDate);
+    if (body.startDate) formData.append('startDate', body.startDate);
+    if (body.reference) formData.append('reference', body.reference);
+    formData.append('file', body.file);
+    const response = await fetch(`${API_BASE_URL}/contracts/existing/${customerId}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || 'Failed to add the previous contract.');
+    return data;
+  }
+
+  // Only uploaded previous contracts can be deleted.
+  async deleteContract(contractId: string): Promise<ApiResponse<void>> {
+    return this.delete(`/contracts/${contractId}`);
   }
 
   async getContracts(params: { customerId?: string; status?: 'signed' | 'unsigned' | ''; ending?: 'soon' | 'ended' | ''; sort?: 'endDate' | ''; page?: number; limit?: number } = {}): Promise<ApiResponse<{ contracts: SentContract[]; total: number }>> {
@@ -921,9 +973,11 @@ class ApiService {
     return this.delete(`/contracts/${contractId}/signed-copy`);
   }
 
-  private async fetchPdf(endpoint: string): Promise<Blob> {
+  private async fetchPdf(endpoint: string, init: { method?: 'GET' | 'POST'; body?: string } = {}): Promise<Blob> {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      headers: { 'Authorization': `Bearer ${this.getAuthToken()}` },
+      method: init.method || 'GET',
+      headers: { 'Authorization': `Bearer ${this.getAuthToken()}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+      body: init.body,
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));

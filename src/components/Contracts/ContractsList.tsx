@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarClock, FileCheck2, FileText, Loader2, Undo2, Upload } from 'lucide-react';
+import { CalendarClock, FileCheck2, FileText, Loader2, Trash2, Undo2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import apiService, { SentContract } from '@/services/api';
@@ -34,6 +34,7 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [undo, setUndo] = useState<SentContract | null>(null);
+  const [remove, setRemove] = useState<SentContract | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const uploadFor = useRef<SentContract | null>(null);
 
@@ -67,7 +68,7 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   const saveEndDate = (c: SentContract) => {
     const value = editing?.value || '';
     if (!value) { setError('Please choose the end date.'); return; }
-    if (value < todayYmd()) { setError('The end date cannot be in the past.'); return; }
+    if (c.source !== 'uploaded' && value < todayYmd()) { setError('The end date cannot be in the past.'); return; }
     act(c, async () => { const r = await apiService.updateContractEndDate(c.id, value); setEditing(null); await load(); return r.message; });
   };
 
@@ -76,7 +77,7 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
   return (
     <div className="rounded-lg border bg-white">
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
-        <div className="flex-1 font-medium text-gray-900">Sent contracts {total ? <span className="text-sm font-normal text-gray-500">({total})</span> : null}</div>
+        <div className="flex-1 font-medium text-gray-900">Contracts {total ? <span className="text-sm font-normal text-gray-500">({total})</span> : null}</div>
         <label className="text-sm text-gray-600" htmlFor={`contract-status-${customerId || 'all'}`}>Status</label>
         <select id={`contract-status-${customerId || 'all'}`} value={status} onChange={(e) => { setStatus(e.target.value as any); setPage(1); }}
           className="rounded-md border border-gray-300 px-2 py-1 text-sm">
@@ -122,7 +123,7 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                 {editing?.id === c.id ? (
                   <div className="my-1 flex flex-wrap items-center gap-2">
                     <label className="text-xs text-gray-600" htmlFor={`end-${c.id}`}>Ends on</label>
-                    <input id={`end-${c.id}`} type="date" value={editing.value} min={todayYmd()} autoFocus
+                    <input id={`end-${c.id}`} type="date" value={editing.value} min={c.source === 'uploaded' ? undefined : todayYmd()} autoFocus
                       onChange={(e) => setEditing({ id: c.id, value: e.target.value })}
                       onKeyDown={(e) => { if (e.key === 'Enter') saveEndDate(c); if (e.key === 'Escape') setEditing(null); }}
                       className="rounded-md border border-gray-300 px-2 py-0.5 text-sm" />
@@ -134,19 +135,44 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                     {c.endDate ? `Ends ${formatDay(c.endDate)}` : 'No end date set'}
                   </div>
                 )}
-                <div className="text-xs text-gray-600 break-words">
-                  Sent {formatDateTime(c.sentAt)}{c.sentBy ? ` by ${c.sentBy}` : ''} to {c.recipients.join(', ')}{c.cc.length ? ` (cc ${c.cc.join(', ')})` : ''}
-                </div>
-                <div className="text-xs text-gray-500">
-                  {c.template.scope === 'company' ? 'Company template' : 'Global template'}, version {c.template.version}
-                  {c.signedCopy && ` · Signed copy uploaded ${formatDateTime(c.signedCopy.uploadedAt)}${c.signedCopy.uploadedBy ? ` by ${c.signedCopy.uploadedBy}` : ''}`}
-                </div>
+                {c.source === 'uploaded' ? (
+                  <>
+                    <div className="text-xs text-gray-600 break-words">
+                      Previous contract · uploaded {c.signedCopy ? formatDateTime(c.signedCopy.uploadedAt) : ''}{c.signedCopy?.uploadedBy ? ` by ${c.signedCopy.uploadedBy}` : ''}
+                    </div>
+                    <div className="text-xs text-gray-500 break-words">
+                      {[c.reference && `Reference ${c.reference}`, c.startDate && `Started ${formatDay(c.startDate)}`, c.fileName].filter(Boolean).join(' · ')}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-xs text-gray-600 break-words">
+                      Sent {formatDateTime(c.sentAt)}{c.sentBy ? ` by ${c.sentBy}` : ''} to {c.recipients.join(', ')}{c.cc.length ? ` (cc ${c.cc.join(', ')})` : ''}
+                    </div>
+                    <div className="text-xs text-gray-500">
+                      {c.template.scope === 'company' ? 'Company template' : 'Global template'}, version {c.template.version}
+                      {c.signedCopy && ` · Signed copy uploaded ${formatDateTime(c.signedCopy.uploadedAt)}${c.signedCopy.uploadedBy ? ` by ${c.signedCopy.uploadedBy}` : ''}`}
+                    </div>
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" disabled={busyId === c.id || editing?.id === c.id}
                   onClick={() => setEditing({ id: c.id, value: c.endDate || '' })} title="Change the end date">
                   <CalendarClock className="mr-1 h-4 w-4" />{c.endDate ? 'Change end date' : 'Set end date'}
                 </Button>
+                {c.source === 'uploaded' ? (
+                  <>
+                    <Button variant="outline" size="sm" disabled={busyId === c.id}
+                      onClick={() => act(c, async () => openBlob(await apiService.getContractPdf(c.id), c.fileName || c.contractNumber))}>
+                      <FileText className="mr-1 h-4 w-4" />Open file
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={busyId === c.id} onClick={() => setRemove(c)} title="Delete this previous contract">
+                      <Trash2 className="mr-1 h-4 w-4" />Delete
+                    </Button>
+                  </>
+                ) : (
+                <>
                 <Button variant="outline" size="sm" disabled={busyId === c.id}
                   onClick={() => act(c, async () => openBlob(await apiService.getContractPdf(c.id), `${c.contractNumber}.pdf`))}>
                   <FileText className="mr-1 h-4 w-4" />Sent PDF
@@ -165,6 +191,8 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                   <Button size="sm" disabled={busyId === c.id} onClick={() => { uploadFor.current = c; input.current?.click(); }}>
                     {busyId === c.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Upload className="mr-1 h-4 w-4" />}Upload signed copy
                   </Button>
+                )}
+                </>
                 )}
               </div>
             </li>
@@ -185,6 +213,15 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
         title="Mark as unsigned?"
         description="The signed copy will no longer be attached to this contract."
         confirmText="Mark as unsigned"
+        destructive
+      />
+      <ConfirmationDialog
+        open={!!remove}
+        onOpenChange={(o) => !o && setRemove(null)}
+        onConfirm={() => { const c = remove; setRemove(null); if (c) act(c, async () => { await apiService.deleteContract(c.id); await load(); return `${c.contractNumber} was deleted.`; }); }}
+        title="Delete this previous contract?"
+        description="The uploaded file and its end date are removed. This cannot be undone."
+        confirmText="Delete"
         destructive
       />
     </div>

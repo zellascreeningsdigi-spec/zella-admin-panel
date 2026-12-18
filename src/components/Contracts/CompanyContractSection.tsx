@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Send } from 'lucide-react';
+import { FilePlus2, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import apiService, { ContractTemplateInfo } from '@/services/api';
 import TemplateCard from './TemplateCard';
 import ContractsList from './ContractsList';
 import SendContractDialog from './SendContractDialog';
+import PreviousContractDialog from './PreviousContractDialog';
 
 interface Props { customerId: string; companyName: string; emails: string[] }
 
@@ -17,6 +18,7 @@ const CompanyContractSection: React.FC<Props> = ({ customerId, companyName, emai
   const [uses, setUses] = useState<'company' | 'global' | null>(null);
   const [editorAvailable, setEditorAvailable] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
+  const [previousOpen, setPreviousOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -42,9 +44,14 @@ const CompanyContractSection: React.FC<Props> = ({ customerId, companyName, emai
               {uses === 'company' ? "This company gets its own template." : uses === 'global' ? `This company gets the global template${global ? ` (${global.fileName}, version ${global.version})` : ''}.` : 'No contract template has been set up yet.'}
             </CardDescription>
           </div>
-          <Button onClick={() => { setNote(''); setSendOpen(true); }} disabled={!uses}>
-            <Send className="mr-2 h-4 w-4" />Send contract
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setNote(''); setPreviousOpen(true); }}>
+              <FilePlus2 className="mr-2 h-4 w-4" />Add previous contract
+            </Button>
+            <Button onClick={() => { setNote(''); setSendOpen(true); }} disabled={!uses}>
+              <Send className="mr-2 h-4 w-4" />Send contract
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -55,7 +62,9 @@ const CompanyContractSection: React.FC<Props> = ({ customerId, companyName, emai
         <ContractsList customerId={customerId} refreshKey={refreshKey} />
       </CardContent>
       <SendContractDialog open={sendOpen} onOpenChange={setSendOpen} customerId={customerId} companyName={companyName}
-        defaultEmails={emails} usesTemplate={uses} onSent={(m) => { setNote(m); setRefreshKey((k) => k + 1); }} />
+        defaultEmails={emails} onSent={(m) => { setNote(m); setRefreshKey((k) => k + 1); }} />
+      <PreviousContractDialog open={previousOpen} onOpenChange={setPreviousOpen} customerId={customerId} companyName={companyName}
+        onAdded={(m) => { setNote(m); setRefreshKey((k) => k + 1); }} />
     </Card>
   );
 };
