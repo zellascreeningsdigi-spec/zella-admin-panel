@@ -942,7 +942,7 @@ class ApiService {
     return data;
   }
 
-  // Only uploaded previous contracts can be deleted.
+  // Deletes a contract (sent or uploaded) and its files; the audit log keeps a record.
   async deleteContract(contractId: string): Promise<ApiResponse<void>> {
     return this.delete(`/contracts/${contractId}`);
   }

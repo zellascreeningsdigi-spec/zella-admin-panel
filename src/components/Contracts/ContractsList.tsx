@@ -214,9 +214,6 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                       onClick={() => act(c, async () => openBlob(await apiService.getContractPdf(c.id), c.fileName || c.contractNumber))}>
                       <FileText className="mr-1 h-4 w-4" />Open file
                     </Button>
-                    <Button variant="outline" size="sm" disabled={busyId === c.id} onClick={() => setRemove(c)} title="Delete this previous contract">
-                      <Trash2 className="mr-1 h-4 w-4" />Delete
-                    </Button>
                   </>
                 ) : (
                 <>
@@ -241,6 +238,10 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
                 )}
                 </>
                 )}
+                <Button variant="outline" size="sm" disabled={busyId === c.id} onClick={() => setRemove(c)} title="Delete this contract"
+                  className="text-red-600 hover:bg-red-50 hover:text-red-700">
+                  <Trash2 className="mr-1 h-4 w-4" />Delete
+                </Button>
               </div>
             </li>
           ); })}
@@ -266,8 +267,10 @@ const ContractsList: React.FC<Props> = ({ customerId, refreshKey = 0 }) => {
         open={!!remove}
         onOpenChange={(o) => !o && setRemove(null)}
         onConfirm={() => { const c = remove; setRemove(null); if (c) act(c, async () => { await apiService.deleteContract(c.id); await load(); return `${c.contractNumber} was deleted.`; }); }}
-        title="Delete this previous contract?"
-        description="The uploaded file and its end date are removed. This cannot be undone."
+        title={remove ? `Delete ${remove.contractNumber}${remove.companyName ? ` (${remove.companyName})` : ''}?` : 'Delete this contract?'}
+        description={remove?.source === 'uploaded'
+          ? 'The uploaded file and its end date are removed. This cannot be undone.'
+          : `The contract, its PDF${remove?.signedCopy ? ' and the signed copy' : ''} are removed and it no longer counts toward end dates. Nothing is sent to the company. This cannot be undone; the audit log keeps a note of it.`}
         confirmText="Delete"
         destructive
       />
